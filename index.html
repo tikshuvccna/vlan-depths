@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800;900&display=swap">
+  <link rel="icon" href="data:,">
+  <title>מעמקי ה-VLAN</title>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="hud" class="hide">
+    <div id="hearts"></div>
+    <div id="vbadge"></div>
+    <div id="bits"></div>
+    <div id="where"></div>
+  </div>
+  <button id="bPause" type="button" class="hide" aria-label="תפריט" title="תפריט (Esc)">☰</button>
+  <div id="toast"></div>
+  <div id="say" class="hide"></div>
+  <div id="pad" class="hide">
+    <button type="button" data-k="left" aria-label="שמאלה">◀</button>
+    <button type="button" data-k="right" aria-label="ימינה">▶</button>
+  </div>
+  <div id="btns" class="hide">
+    <button type="button" data-k="jump">קפיצה</button>
+    <button type="button" data-k="ping">פינג</button>
+    <button type="button" data-k="dash">דאש</button>
+    <button type="button" data-k="use">שימוש</button>
+  </div>
+  <div id="screen" class="hide"></div>
+  <div id="lessonsheet" class="hide"></div>
+  <div id="console" class="hide"></div>
+  <div id="rotate" class="hide">סובבו את המכשיר לרוחב</div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
