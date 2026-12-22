@@ -42,6 +42,7 @@ export function openConsole(job: ConsoleJob): void {
     inp.value = ''; inp.focus({ preventScroll: true });
   };
   const submit = () => {
+    if (closed || i >= job.steps.length) return;
     const s = job.steps[i], v = inp.value.trim(); if (!v) return;
     line(job.prompt + ' ' + v);
     if (matchCmd(v, s.expect)) {

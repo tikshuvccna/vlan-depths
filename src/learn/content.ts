@@ -7,7 +7,9 @@ export type WidgetId = 'flat' | 'colors' | 'cli30a' | 'cli30b' | 'none';
 export interface Step { title: string; text: string[]; bullets?: string[]; widget: WidgetId; check: Check }
 export interface Lesson { id: string; num: number; title: string; gameName: string; floorTitle: string; steps: Step[]; quiz: Check[]; pass: number }
 
+import {chapters} from './chapters';
 export const LESSONS: Record<string, Lesson> = {
+  ...chapters,
   l30: {
     id: 'l30', num: 30, title: 'VLAN: רשתות וירטואליות', gameName: 'צובעים את הקומה', floorTitle: 'קומת האפור', pass: 6,
     steps: [
@@ -66,4 +68,4 @@ export const LESSONS: Record<string, Lesson> = {
     ],
   },
 };
-export const LESSON_ORDER = ['l30'];
+export const LESSON_ORDER = ['l30','l31','l32','l33','l34','l35'];

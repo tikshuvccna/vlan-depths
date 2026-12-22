@@ -1,32 +1,240 @@
-import Phaser from 'phaser';
-/** Every picture in the game is drawn here with shapes (no image files). Tinted textures are drawn white. */
+import type Phaser from 'phaser';
+import { type Pen, disk, ring, poly, halo, ramp } from './art';
+import { VLANS } from '../data/vlans';
+
+const ink = '#080e24',
+  ice = '#92ffff',
+  gold = '#ffcd53';
+function box(c: Pen, x: number, y: number, w: number, h: number, col: string, r = 2) {
+  c.fillStyle = col;
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fill();
+}
+
+// Swap the scarlet fabric for the selected VLAN while preserving the rendered folds.
+function palette(s: Phaser.Scene): void {
+  for (let frame = 0; frame < 10; frame++) {
+    const name = 'courier' + frame,
+      src = s.textures.get(name).getSourceImage() as HTMLImageElement;
+    for (const v of VLANS.slice(1)) {
+      const tex = s.textures.createCanvas('v' + v.id + name, src.width, src.height)!;
+      const c = tex.getContext();
+      c.drawImage(src, 0, 0);
+      const pixels = c.getImageData(0, 0, src.width, src.height),
+        rgb = pixels.data;
+      for (let i = 0; i < rgb.length; i += 4) {
+        const r = rgb[i],
+          g = rgb[i + 1],
+          b = rgb[i + 2];
+        if (!rgb[i + 3] || r < g * 1.6 || r < b * 1.2 || b < g * 0.65) continue;
+        const strength = (r - g) / 255;
+        rgb[i] = g + (v.color >> 16) * strength;
+        rgb[i + 1] = g + ((v.color >> 8) & 255) * strength;
+        rgb[i + 2] = g + (v.color & 255) * strength;
+      }
+      c.putImageData(pixels, 0, 0);
+      tex.refresh();
+    }
+  }
+}
 export function ensureTextures(s: Phaser.Scene): void {
-  const T = s.textures;
-  if (T.exists('hcloak')) return;
-  const make = (key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void) => {
-    const g = s.make.graphics({ x: 0, y: 0 }, false); draw(g); g.generateTexture(key, w, h); g.destroy();
+  if (s.textures.exists('coin')) return;
+  palette(s);
+  const make = (key: string, w: number, h: number, draw: (c: Pen) => void) => {
+    const t = s.textures.createCanvas(key, w, h)!;
+    draw(t.getContext());
+    t.refresh();
   };
-  make('hcloak', 26, 34, (g) => { g.fillStyle(0xffffff, 1).fillTriangle(13, 2, 1, 33, 25, 33); g.fillStyle(0xffffff, 1).fillRoundedRect(4, 4, 18, 22, 8); g.fillStyle(0x000000, 0.18).fillTriangle(13, 10, 5, 33, 13, 33); });
-  make('hface', 16, 12, (g) => { g.fillStyle(0xffe9c9, 1).fillRoundedRect(0, 0, 16, 12, 5); g.fillStyle(0x1a1230, 1).fillCircle(5, 6, 1.7).fillCircle(11, 6, 1.7); });
-  make('hlamp', 10, 12, (g) => { g.fillStyle(0xffd23d, 1).fillRoundedRect(1, 3, 8, 8, 3); g.fillStyle(0xffffff, 0.8).fillCircle(5, 7, 2); g.lineStyle(1.5, 0x8a6d1e, 1).strokeRect(2, 0, 6, 3); });
-  make('echo', 26, 26, (g) => { g.lineStyle(3, 0x7cf3ff, 1).strokeCircle(13, 13, 11); g.lineStyle(2, 0x7cf3ff, 0.55).strokeCircle(13, 13, 6); g.fillStyle(0xff5d6c, 1).fillCircle(9, 11, 2).fillCircle(17, 11, 2); });
-  make('flier', 28, 24, (g) => { g.fillStyle(0xb88cff, 1).fillTriangle(14, 2, 2, 12, 14, 22).fillTriangle(14, 2, 26, 12, 14, 22); g.fillStyle(0x1a1230, 1).fillCircle(10, 11, 2).fillCircle(18, 11, 2); });
-  make('coin', 18, 18, (g) => { g.fillStyle(0xffd23d, 1).fillCircle(9, 9, 8); g.fillStyle(0xfff3b0, 1).fillCircle(7, 7, 3); g.lineStyle(1.5, 0xb8860b, 1).strokeCircle(9, 9, 8); });
-  make('card', 22, 28, (g) => { g.fillStyle(0xfff3d6, 1).fillRoundedRect(1, 1, 20, 26, 3); g.lineStyle(2, 0xc77d1a, 1).strokeRoundedRect(1, 1, 20, 26, 3); g.fillStyle(0xc77d1a, 1).fillRect(5, 6, 12, 3).fillRect(5, 12, 12, 2).fillRect(5, 17, 8, 2); });
-  make('dot', 6, 6, (g) => { g.fillStyle(0xffffff, 1).fillCircle(3, 3, 3); });
-  make('orb', 22, 22, (g) => { g.fillStyle(0xffffff, 0.35).fillCircle(11, 11, 11); g.fillStyle(0xffffff, 1).fillCircle(11, 11, 7); });
-  make('socket', 30, 30, (g) => { g.fillStyle(0xffffff, 1).fillCircle(15, 15, 14); g.fillStyle(0x0b1020, 0.4).fillCircle(15, 15, 10); g.fillStyle(0xffffff, 1).fillCircle(15, 15, 9); });
-  make('save', 28, 36, (g) => { g.fillStyle(0x2c3550, 1).fillRoundedRect(2, 8, 24, 28, 4); g.fillStyle(0x7cf3ff, 1).fillRect(7, 14, 14, 6); g.fillStyle(0x3ddc84, 1).fillCircle(8, 28, 2).fillCircle(14, 28, 2).fillCircle(20, 28, 2); g.lineStyle(2, 0x7cf3ff, 1).strokeRoundedRect(2, 8, 24, 28, 4); });
-  make('terminal', 44, 64, (g) => { g.fillStyle(0x1b2a44, 1).fillRoundedRect(2, 6, 40, 56, 5); g.fillStyle(0x0b1020, 1).fillRoundedRect(7, 11, 30, 24, 3); g.fillStyle(0x7cf3ff, 1).fillRect(10, 15, 18, 2).fillRect(10, 21, 22, 2).fillRect(10, 27, 12, 2); g.fillStyle(0xffa94d, 1).fillCircle(12, 47, 3).fillCircle(22, 47, 3).fillCircle(32, 47, 3); g.lineStyle(2, 0xffa94d, 1).strokeRoundedRect(2, 6, 40, 56, 5); });
-  make('guard', 30, 30, (g) => { g.fillStyle(0xff9f43, 1).fillRoundedRect(2, 10, 26, 20, 8); g.fillStyle(0xffe9c9, 1).fillCircle(15, 11, 7); g.fillStyle(0x1a1230, 1).fillRect(10, 11, 4, 1.5).fillRect(17, 11, 4, 1.5); g.fillStyle(0xffffff, 0.7).fillCircle(26, 4, 3); });
-  make('sign', 28, 34, (g) => { g.fillStyle(0x7a5c3a, 1).fillRect(12, 14, 4, 20); g.fillStyle(0xd9b36c, 1).fillRoundedRect(1, 2, 26, 16, 3); g.fillStyle(0x6b4a1f, 1).fillRect(5, 7, 18, 2).fillRect(5, 12, 12, 2); });
-  make('stairs', 32, 36, (g) => { g.fillStyle(0x3b4466, 1).fillRect(2, 28, 28, 6).fillRect(8, 20, 22, 6).fillRect(14, 12, 16, 6).fillRect(20, 4, 10, 6); g.fillStyle(0x7cf3ff, 0.8).fillRect(2, 28, 28, 2).fillRect(8, 20, 22, 2).fillRect(14, 12, 16, 2).fillRect(20, 4, 10, 2); });
-  make('boss', 84, 84, (g) => { g.fillStyle(0xffffff, 1).fillRoundedRect(4, 4, 76, 76, 20); g.fillStyle(0x000000, 0.18).fillRoundedRect(4, 48, 76, 32, 20); g.fillStyle(0x0b1020, 1).fillRoundedRect(18, 24, 18, 8, 3).fillRoundedRect(48, 24, 18, 8, 3); g.fillStyle(0x0b1020, 1).fillRect(28, 58, 28, 4); g.lineStyle(3, 0x0b1020, 0.8).strokeRoundedRect(4, 4, 76, 76, 20); });
-  // glow (radial gradient on a canvas)
-  const gl = T.createCanvas('glow', 128, 128)!; const c = gl.getContext(); const gr = c.createRadialGradient(64, 64, 2, 64, 64, 64); gr.addColorStop(0, 'rgba(255,230,160,0.9)'); gr.addColorStop(1, 'rgba(255,230,160,0)'); c.fillStyle = gr; c.fillRect(0, 0, 128, 128); gl.refresh();
-  // server racks silhouette (tiles horizontally)
-  make('racks', 480, 540, (g) => {
-    let x = 0, seed = 7; const r = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-    while (x < 480) { const w = 60 + Math.floor(r() * 50), h = 200 + Math.floor(r() * 260); g.fillStyle(0xffffff, 1).fillRect(x, 540 - h, w - 8, h); g.fillStyle(0x000000, 0.45); for (let y = 540 - h + 12; y < 530; y += 22) g.fillRect(x + 6, y, w - 20, 14); g.fillStyle(0x000000, 0.6); for (let y = 540 - h + 16; y < 530; y += 22) if (r() > 0.4) g.fillCircle(x + w - 20, y + 3, 2.4); x += w; }
+  for (const v of VLANS) {
+    make('badge' + v.id, 20, 20, (c) => {
+      disk(c, 10, 10, 9, ink);
+      disk(c, 10, 10, 7, v.css);
+      disk(c, 9, 8, 3, '#ffffffaa');
+    });
+    make('orb' + v.id, 36, 36, (c) => {
+      halo(c, 18, 18, 18, v.css + 'ce');
+      disk(c, 18, 18, 9, v.css);
+      ring(c, 18, 18, 9, '#ffffff', 1.5);
+      c.font = 'bold 12px Arial';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = ink;
+      c.fillText(v.shape, 18, 18);
+    });
+    make('socket' + v.id, 36, 48, (c) => {
+      halo(c, 18, 28, 18, v.css);
+      box(c, 3, 40, 30, 7, ink);
+      disk(c, 18, 27, 15, ink);
+      ring(c, 18, 27, 14, v.css, 2);
+      disk(c, 18, 27, 10, v.css);
+      c.font = 'bold 13px Arial';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = ink;
+      c.fillText(v.shape, 18, 27);
+      box(c, 7, 0, 22, 12, ink);
+      c.fillStyle = v.css;
+      c.font = 'bold 12px Arial';
+      c.fillText(String(v.id), 18, 6);
+    });
+  }
+  make('stall', 92, 82, (c) => {
+    halo(c, 46, 42, 42, '#ffa53c90');
+    box(c, 10, 25, 72, 55, ink);
+    box(c, 14, 29, 64, 43, '#472842');
+    for (const x of [10, 77]) box(c, x, 20, 5, 59, '#c68755');
+    for (let i = 0; i < 7; i++) {
+      const x = 4 + 12 * i,
+        col = i % 2 ? '#7d3d7e' : '#db6263';
+      poly(c, col, 15 + i * 9, 10, 24 + i * 9, 10, x + 12, 29, x, 29);
+      disk(c, x + 6, 29, 6, col);
+      disk(c, x + 6, 34, 1.3, gold);
+    }
+    box(c, 13, 9, 67, 3, gold);
+    disk(c, 46, 14, 14, ink);
+    ring(c, 46, 14, 12, gold, 2);
+    poly(c, gold, 46, 3, 49, 11, 56, 14, 49, 17, 46, 25, 43, 17, 36, 14, 43, 11);
+    for (const [i, color] of [ice, '#ff669a', gold].entries()) {
+      const x = 26 + i * 20;
+      halo(c, x, 52, 17, color + 'aa');
+      box(c, x - 3, 40, 6, 9, color);
+      disk(c, x, 52, 7, color);
+      disk(c, x - 2, 50, 2, '#ffffff');
+      box(c, x - 4, 39, 8, 3, '#ffcf81');
+    }
+    box(c, 6, 59, 80, 7, gold);
+    box(c, 9, 64, 74, 17, '#271836');
+    for (let i = 0; i < 5; i++) box(c, 12 + i * 15, 67, 12, 10, '#814955');
   });
+  make('portal', 68, 86, (c) => {
+    halo(c, 34, 45, 34, '#72eaffc4');
+    for (const [i, col] of ['#0a132d', '#ffa65a', '#111735', ice, '#193761'].entries()) {
+      const r = 30 - i * 2;
+      disk(c, 34, 36, r, col);
+      c.fillStyle = col;
+      c.fillRect(34 - r, 36, r * 2, 48);
+    }
+    c.fillStyle = ramp(c, 18, 84, '#17163b', '#6256c2', '#6cfff9');
+    c.fillRect(16, 36, 36, 48);
+    disk(c, 34, 36, 18, '#211e52');
+    poly(c, ice, 34, 21, 43, 36, 34, 51, 25, 36);
+    poly(c, '#4c5aab', 34, 28, 39, 36, 34, 44, 29, 36);
+    for (let i = 0; i < 3; i++) box(c, 10 + i * 4, 80 - i * 7, 48 - i * 8, 3, ice);
+    for (const x of [6, 62]) disk(c, x, 38, 3, '#fff5bd');
+  });
+  make('star', 56, 56, (c) => {
+    halo(c, 28, 28, 28, '#ffe177cb');
+    disk(c, 28, 28, 16, ink);
+    ring(c, 28, 28, 16, gold, 2);
+    poly(c, gold, 28, 6, 33, 23, 50, 28, 33, 33, 28, 50, 23, 33, 6, 28, 23, 23);
+    poly(c, '#ffffff', 28, 16, 32, 28, 28, 40, 24, 28);
+  });
+  make('letter', 68, 62, (c) => {
+    halo(c, 34, 31, 31, '#ffdc7daf');
+    for (const d of [-1, 1]) {
+      poly(c, ice, 34 + d * 14, 24, 34 + d * 33, 14, 34 + d * 28, 27, 34 + d * 16, 35);
+      poly(c, '#50a8db', 34 + d * 14, 31, 34 + d * 29, 25, 34 + d * 21, 36, 34 + d * 11, 42);
+    }
+    box(c, 14, 17, 40, 29, ink, 4);
+    box(c, 16, 19, 36, 25, gold, 3);
+    poly(c, '#c4784b', 16, 20, 34, 38, 52, 20);
+    poly(c, '#fff6cf', 16, 19, 34, 33, 52, 19);
+    disk(c, 34, 32, 5, '#a82343');
+    disk(c, 34, 31, 3, '#ff7281');
+  });
+  make('memory', 58, 62, (c) => {
+    halo(c, 29, 31, 29, '#ef85ffba');
+    ring(c, 29, 31, 22, gold, 1.5);
+    poly(c, '#fff4bf', 29, 1, 46, 31, 29, 61, 12, 31);
+    poly(c, '#9659eb', 29, 5, 43, 31, 29, 57, 15, 31);
+    poly(c, '#ffacf5', 29, 5, 29, 37, 15, 31);
+    poly(c, '#ffffff', 29, 20, 34, 31, 29, 42, 24, 31);
+  });
+  make('ray', 22, 54, (c) => {
+    halo(c, 11, 14, 11, '#6cffff');
+    poly(c, ramp(c, 0, 54, ice, '#65edff00'), 11, 0, 17, 15, 11, 54, 5, 15);
+    poly(c, '#ffffff', 11, 2, 14, 14, 11, 35, 8, 14);
+  });
+  make('coin', 32, 32, (c) => {
+    halo(c, 16, 16, 16, '#ffbd3188');
+    disk(c, 16, 16, 9, '#94380f');
+    disk(c, 16, 15, 8, ramp(c, 7, 23, '#fffd93', '#ff9200'));
+    ring(c, 16, 15, 6, '#d97b16', 1);
+    poly(c, '#fffee0', 16, 9, 20, 15, 16, 21, 12, 15);
+  });
+  make('card', 32, 38, (c) => {
+    box(c, 3, 2, 26, 34, gold);
+    box(c, 5, 4, 22, 30, ink);
+    poly(c, gold, 16, 6, 24, 16, 16, 23, 8, 16);
+    box(c, 9, 26, 14, 2, gold);
+  });
+  make('dot', 6, 6, (c) => disk(c, 3, 3, 3, '#ffffff'));
+  make('glow', 128, 128, (c) => halo(c, 64, 64, 64, '#ffc462bd'));
+  make('save', 42, 54, (c) => {
+    box(c, 4, 42, 34, 12, ink);
+    box(c, 8, 43, 26, 3, ice);
+    for (const x of [8, 30]) box(c, x, 19, 4, 24, '#4f7197');
+    halo(c, 21, 25, 21, '#33ffdeaa');
+    poly(c, ice, 21, 1, 35, 20, 21, 39, 7, 20);
+    poly(c, '#1888b5', 21, 1, 21, 39, 7, 20);
+    poly(c, '#ffffff', 21, 8, 27, 20, 21, 30, 15, 20);
+  });
+  for (const up of [true, false]) {
+    make(up ? 'liftUp' : 'liftDown', 44, 66, (c) => {
+      box(c, 0, 1, 44, 65, ink, 9);
+      box(c, 2, 3, 40, 61, gold, 8);
+      box(c, 5, 6, 34, 55, '#163355', 6);
+      for (const x of [8, 33]) box(c, x, 13, 3, 40, ice);
+      c.translate(22, 33);
+      if (!up) c.scale(1, -1);
+      for (const y of [-16, -3, 10]) {
+        poly(c, ice, -10, y + 2, 0, y - 5, 10, y + 2, 10, y + 9, 0, y + 2, -10, y + 9);
+      }
+      halo(c, 0, 0, 22, '#73ffe766');
+    });
+  }
+  make('beacon', 70, 100, (c) => {
+    for (const x of [18, 45]) box(c, x, 39, 7, 60, ink);
+    for (const y of [65, 72, 79, 86]) box(c, 20, y, 30, 3, gold);
+    box(c, 8, 90, 54, 10, '#344073');
+    box(c, 11, 91, 48, 3, ice);
+    halo(c, 35, 34, 35, '#fff084e0');
+    for (const [r, color] of [
+      [26, gold],
+      [21, ice],
+      [15, ink],
+    ] as const)
+      ring(c, 35, 34, r, color, 2);
+    poly(c, '#fff7ad', 35, 9, 40, 28, 57, 34, 40, 40, 35, 59, 30, 40, 13, 34, 30, 28);
+    disk(c, 35, 34, 6, '#ffffff');
+  });
+  make('terminal', 54, 66, (c) => {
+    box(c, 5, 9, 44, 57, ink);
+    box(c, 2, 3, 50, 37, '#fa9841', 6);
+    box(c, 5, 6, 44, 31, '#112642');
+    for (let i = 0; i < 6; i++) box(c, 7, 9 + i * 5, 40, 1, '#23546c');
+    c.fillStyle = ice;
+    c.font = 'bold 21px monospace';
+    c.fillText('>_', 12, 28);
+    box(c, 2, 40, 50, 9, '#7888b4');
+    box(c, 7, 42, 22, 4, ink);
+    disk(c, 42, 44, 3, gold);
+    for (let i = 0; i < 3; i++) box(c, 11, 52 + i * 4, 31, 2, '#41517d');
+  });
+  make('sign', 36, 42, (c) => {
+    box(c, 16, 20, 5, 22, '#936054');
+    box(c, 0, 4, 36, 23, ink);
+    box(c, 2, 6, 32, 19, gold);
+    poly(c, ink, 7, 14, 20, 14, 20, 9, 29, 16, 20, 22, 20, 18, 7, 18);
+  });
+  for (const dir of ['U', 'X'])
+    make(dir, 50, 62, (c) => {
+      box(c, 1, 1, 48, 61, '#465985', 7);
+      box(c, 4, 4, 42, 58, ink);
+      for (const x of [6, 42]) box(c, x, 11, 2, 48, ice);
+      c.translate(25, 30);
+      c.scale(1, dir === 'U' ? -1 : 1);
+      for (const y of [-9, 3]) poly(c, ice, -11, y, 0, y + 6, 11, y, 11, y + 5, 0, y + 12, -11, y + 5);
+    });
 }

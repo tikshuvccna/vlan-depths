@@ -1,11 +1,12 @@
 /** Mini-games of the lessons. Each has three levels. `playGame` returns a stop function (timers are cleared when the sheet closes). */
+import {playLab} from './labs';
 import { sfx } from '../sfx';
 import { vlanById } from '../data/vlans';
 export interface GameResult { won: boolean; score: number; goal: number; mistakes: number }
 export const LEVELS = [
-  { name: 'קל', prize: 'הילה צבעונית לדמות' },
+  { name: 'קל', prize: 'פתיחת מעבר' },
   { name: 'בינוני', prize: 'לב נוסף' },
-  { name: 'קשה', prize: 'מעבר סוד לחדר נסתר' },
+  { name: 'קשה', prize: 'מדליית זהב' },
 ];
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const rnd = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -35,7 +36,7 @@ function makeRound(level: number): Round {
 }
 export function playGame(lessonId: string, level: number, host: HTMLElement, done: (r: GameResult) => void): () => void {
   if (lessonId === 'l30') return paintGame(level, host, done);
-  host.append(el('p', 'stext', 'המשחק בדרך.')); done({ won: true, score: 1, goal: 1, mistakes: 0 }); return () => undefined;
+  return playLab(lessonId,level,host,done);
 }
 function paintGame(level: number, host: HTMLElement, done: (r: GameResult) => void): () => void {
   const rounds = level === 0 ? 1 : 3, maxMiss = level === 0 ? 3 : level === 1 ? 3 : 2, timeLimit = level === 2 ? 150 : 0;
