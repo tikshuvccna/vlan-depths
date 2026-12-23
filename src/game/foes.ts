@@ -1,0 +1,701 @@
+/** Every ordinary fault in the tower: its body, its brain and how it takes a hit. */
+import Phaser from 'phaser';
+import type { PlayScene } from './PlayScene';
+import { TILE } from '../data/floors';
+import { vlanById } from '../data/vlans';
+import { save, store } from './save';
+import { sfx } from '../sfx';
+import { toast } from './ui';
+
+export type Kind = 'e' | 'f' | '1' | '2' | '3' | 'r' | 'v' | 't' | 'h' | 'm' | 'k' | 'n';
+export type FoeState = 'patrol' | 'chase' | 'aim' | 'rush' | 'rest' | 'stun';
+export interface Enemy {
+  kind: Kind;
+  lens?: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vx: number;
+  vy: number;
+  dir: number;
+  awake: boolean;
+  img: Phaser.GameObjects.Image;
+  hp: number;
+  max: number;
+  hx: number;
+  hy: number;
+  t: number;
+  state: FoeState;
+  timer: number;
+  ground: boolean;
+  /** Seconds left of hit flash. No second hit lands during it. */
+  flash: number;
+  shots: number;
+  wave: boolean;
+}
+interface Form {
+  tex: string;
+  w: number;
+  h: number;
+  size: number;
+  hp: number;
+  color: number;
+  fly?: boolean;
+}
+const FORMS: Record<Kind, Form> = {
+  e: { tex: 'beetle', w: 30, h: 28, size: 48, hp: 1, color: 0xff9461 },
+  f: { tex: 'moth', w: 30, h: 28, size: 56, hp: 1, color: 0xd590ff, fly: true },
+  '1': { tex: 'medusa', w: 30, h: 28, size: 66, hp: 1, color: 0x3ddc84, fly: true },
+  '2': { tex: 'medusa', w: 30, h: 28, size: 66, hp: 1, color: 0x35c8ff, fly: true },
+  '3': { tex: 'medusa', w: 30, h: 28, size: 66, hp: 1, color: 0xff6fb5, fly: true },
+  r: { tex: 'ram', w: 56, h: 40, size: 88, hp: 3, color: 0x9fb4ff },
+  v: { tex: 'wasp', w: 32, h: 28, size: 66, hp: 2, color: 0xffb648, fly: true },
+  t: { tex: 'turret', w: 38, h: 46, size: 74, hp: 3, color: 0xffa25c },
+  h: { tex: 'crab', w: 42, h: 32, size: 74, hp: 2, color: 0xff5668 },
+  m: { tex: 'clone', w: 34, h: 38, size: 66, hp: 2, color: 0xa77bff },
+  k: { tex: 'clone', w: 22, h: 24, size: 42, hp: 1, color: 0xa77bff },
+  n: { tex: 'phantom', w: 28, h: 40, size: 72, hp: 2, color: 0xff5f92, fly: true },
+};
+export const isFoe = (c: string): c is Kind => c in FORMS;
+
+/** The album in the journal. What the fault does, and the real network idea behind it. */
+export const ALBUM: { kind: Kind; name: string; idea: string; tip: string }[] = [
+  { kind: 'e', name: 'חיפושית הד', idea: 'הודעת Broadcast מגיעה לכל התחנות באותו VLAN.', tip: 'רודפת וזינוק קצר. נתרו מעליה.' },
+  { kind: 'f', name: 'עש התגית', idea: 'תג 802.1Q מספר לאיזה VLAN שייכת המסגרת.', tip: 'צולל אליכם בקו ישר. זוזו ברגע ההבהוב.' },
+  { kind: '1', name: 'מדוזת VLAN', idea: 'תחנות באותו VLAN מדברות זו עם זו בלי נתב.', tip: 'רק פנס באותו צבע מנתק אותה.' },
+  { kind: 'r', name: 'קרנף ה־Trunk', idea: 'קישור Trunk נושא הרבה רשתות VLAN על כבל אחד.', tip: 'משוריין מלפנים. תנו לו להיתקע בקיר ותקפו.' },
+  { kind: 'v', name: 'צרעת ההצפה', idea: 'הצפת MAC ממלאת את טבלת הכתובות של המתג.', tip: 'יורה ממרחק. ירי למעלה מפיל אותה.' },
+  { kind: 't', name: 'צריח השידור', idea: 'מתג שולח Broadcast לכל הפורטים באותו VLAN.', tip: 'לא זז. התקרבו בין מטח למטח.' },
+  { kind: 'h', name: 'סרטן הפורטים', idea: 'פורט פנוי ופעיל הוא דלת פתוחה, לכן מכבים אותו.', tip: 'קופץ ומרעיד את הרצפה. היו באוויר בנחיתה.' },
+  { kind: 'm', name: 'משכפל הכתובות', idea: 'התחזות MAC: תוקף משתמש בכתובת של תחנה אחרת.', tip: 'מתפצל לשניים. הגל הטעון תופס את שניהם.' },
+  { kind: 'n', name: 'התאום המרושע', idea: 'Evil Twin: רשת Wi-Fi מתחזה עם אותו SSID.', tip: 'מופיע מאחוריכם. פינג קרוב חושף אותו.' },
+];
+export const foeSprite = (kind: Kind) => FORMS[kind].tex + '0';
+
+const calm = () => save.settings.calm;
+/** Faults speed up on deeper floors. Calm mode slows all of them. */
+const pace = (s: PlayScene) => (calm() ? 0.72 : 1 + s.fl.tier * 0.035);
+
+export function spawnFoe(s: PlayScene, kind: Kind, cx: number, floorY: number, wave = false): Enemy {
+  const F = FORMS[kind];
+  const img = s.add
+    .image(cx, floorY, F.tex + '0')
+    .setDepth(3)
+    .setDisplaySize(F.size, F.size);
+  const lens = Number(kind) ? s.add.image(cx, floorY, 'orb' + Number(kind) * 10).setDepth(4) : undefined;
+  const e: Enemy = {
+    kind,
+    lens,
+    img,
+    x: cx - F.w / 2,
+    y: floorY - F.h,
+    w: F.w,
+    h: F.h,
+    vx: 0,
+    vy: 0,
+    dir: s.x < cx ? -1 : 1,
+    awake: s.fl.mood !== 'gray' || wave,
+    hp: F.hp,
+    max: F.hp,
+    hx: cx - F.w / 2,
+    hy: floorY - F.h,
+    t: cx * 0.13,
+    state: 'patrol',
+    timer: 0.55 + (cx % 5) * 0.12,
+    ground: false,
+    flash: 0,
+    shots: 0,
+    wave,
+  };
+  s.enemies.push(e);
+  return e;
+}
+const mid = (e: Enemy) => ({ x: e.x + e.w / 2, y: e.y + e.h / 2 });
+
+function fire(s: PlayScene, x: number, y: number, angle: number, speed: number, vlan: number, life = 3) {
+  s.orbs.push({
+    x,
+    y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    vlan,
+    life,
+    img: s.add.image(x, y, 'orb' + vlan).setDepth(5),
+  });
+}
+/** Two low sparks run along the floor. Jump over them. */
+export function shock(s: PlayScene, x: number, floorY: number, speed = 245, life = 0.75) {
+  for (const a of [0, Math.PI]) fire(s, x + (a ? -18 : 18), floorY - 12, a, speed, 1, life);
+  s.burst(x, floorY, 0xffb27a, 12);
+  sfx.land();
+}
+
+export function wakeFoes(s: PlayScene) {
+  for (const e of s.enemies)
+    if (e.hp && !e.awake && Math.abs(e.x - s.x) < 480) {
+      e.awake = true;
+      e.timer = 0.35;
+      s.burst(e.x + 15, e.y, 0x97efff, 6);
+    }
+}
+
+/** One hit from a ping, a ray, a stomp or a dash. Returns true when the fault felt it. */
+export function strikeFoe(s: PlayScene, e: Enemy, vlan: number, power = 1, how: 'ping' | 'ray' | 'stomp' | 'dash' = 'ping'): boolean {
+  if (!e.hp || e.flash > 0) return false;
+  const c = mid(e);
+  if (e.lens && vlan !== Number(e.kind) * 10) {
+    s.burst(c.x, c.y, 0xa6cfff, 4);
+    tip('lens', 'מדוזת האור מוגנת. התאימו את ה־VLAN שלה כדי לנתק אותה.');
+    return false;
+  }
+  if (e.kind === 'n' && (e.state === 'patrol' || e.state === 'chase')) {
+    // Hidden twin. A ping exposes it, anything else passes through.
+    if (how !== 'ping') return false;
+    e.state = 'stun';
+    e.timer = 1.15;
+    e.flash = 0.2;
+    s.burst(c.x, c.y, 0xff8fc0, 14);
+    sfx.alert();
+    tip('twin', 'חשפתם תאום מרושע! תקפו לפני שייעלם.');
+    return false;
+  }
+  if (e.kind === 'r' && power < 2 && e.state !== 'stun' && how !== 'ray') {
+    const front = Math.sign(s.x + 11 - c.x) === e.dir;
+    if (front || how === 'stomp') {
+      e.flash = 0.18;
+      sfx.nope();
+      s.burst(c.x + e.dir * 26, c.y, 0xdfe9ff, 7);
+      tip('ram', 'שריון! תקפו את הקרנף מאחור, או תנו לו להיתקע בקיר.');
+      return false;
+    }
+  }
+  e.hp = Math.max(0, e.hp - power);
+  e.flash = 0.2;
+  e.awake = true;
+  if (!e.hp) {
+    fell(s, e);
+    return true;
+  }
+  sfx.hit();
+  s.burst(c.x, c.y, FORMS[e.kind].color, 9);
+  if (e.kind !== 't') {
+    const push = Math.sign(c.x - s.x - 11) || 1;
+    if (e.state !== 'stun' || e.kind === 'n') {
+      e.state = 'rest';
+      e.timer = 0.3;
+    }
+    e.vx = push * (e.kind === 'r' ? 60 : 190);
+    if (!FORMS[e.kind].fly) e.vy = -150;
+  }
+  return true;
+}
+function tip(key: string, text: string) {
+  if (save.seenTips[key]) return;
+  save.seenTips[key] = true;
+  store();
+  toast(text, 3600);
+}
+function fell(s: PlayScene, e: Enemy) {
+  const c = mid(e);
+  s.chain();
+  e.img.destroy();
+  e.lens?.destroy();
+  sfx.hit();
+  s.charge(save.abilities.capacitor ? 3 : 2);
+  s.burst(c.x, c.y, FORMS[e.kind].color, 16);
+  const seen = 'foe:' + (Number(e.kind) ? '1' : e.kind === 'k' ? 'm' : e.kind);
+  if (!save.rooms[seen]) save.rooms[seen] = true;
+  if (e.kind === 'm') {
+    for (const side of [-1, 1]) {
+      const k = spawnFoe(s, 'k', c.x + side * 12, e.y + e.h, e.wave);
+      k.vx = side * 210;
+      k.vy = -330;
+      k.state = 'rest';
+      k.timer = 0.55;
+      k.flash = 0.35;
+      k.awake = true;
+    }
+    tip('split', 'המשכפל התפצל! שתי תחנות עם אותה כתובת.');
+  }
+  // A heart falls on every sixth disconnection while the courier is hurt, never by chance.
+  s.kills++;
+  const heart = s.kills >= 6 && save.hp < save.maxHp;
+  if (heart) s.kills = 0;
+  if (e.kind === 'k') return;
+  const img = s.add.image(c.x, c.y, heart ? 'heart' : 'coin').setDepth(3);
+  if (heart) img.setDisplaySize(34, 34);
+  s.things.push({ ch: heart ? 'V' : 'o', tx: -1, ty: -1, img });
+}
+
+/** Moves a body with tile collision. Returns what it bumped into. */
+function move(s: PlayScene, e: Enemy, dt: number, keepOnLedge: boolean) {
+  let wall = false,
+    lip = false;
+  const nx = e.x + e.vx * dt;
+  // In a locked room the faults follow you down from the decks.
+  if (e.wave && s.y > e.y + e.h + 20) keepOnLedge = false;
+  if (keepOnLedge && e.ground && e.vx && !s.hits(nx + (e.vx < 0 ? 0 : e.w - 2), e.y + e.h, 2, 6)) lip = true;
+  else if (e.vx && s.hits(nx, e.y, e.w, e.h)) wall = true;
+  else e.x = nx;
+  const ny = e.y + e.vy * dt;
+  e.ground = false;
+  if (s.hits(e.x, ny, e.w, e.h)) {
+    if (e.vy >= 0) {
+      e.ground = true;
+      e.y = Math.floor((ny + e.h) / TILE) * TILE - e.h;
+    }
+    e.vy = 0;
+  } else e.y = ny;
+  if (e.y > s.fl.rows.length * TILE + 40) {
+    e.hp = 0;
+    e.img.destroy();
+    e.lens?.destroy();
+  }
+  return { wall, lip };
+}
+const go = (e: Enemy, state: FoeState, time: number) => {
+  e.state = state;
+  e.timer = time;
+};
+
+export function stepFoes(s: PlayScene, dt: number): void {
+  const k = pace(s),
+    deep = s.fl.tier;
+  for (const e of s.enemies) {
+    if (!e.hp || (!e.wave && (Math.abs(e.x - s.x) > 760 || Math.abs(e.y - s.y) > 620))) continue;
+    const F = FORMS[e.kind],
+      c = mid(e);
+    const dx = s.x + 11 - c.x,
+      dy = s.y + 15 - c.y,
+      dist = Math.hypot(dx, dy),
+      side = Math.sign(dx) || 1;
+    e.t += dt;
+    e.timer -= dt * k;
+    e.flash = Math.max(0, e.flash - dt);
+    const grounded = !F.fly;
+    if (grounded) e.vy = Math.min(800, e.vy + 1750 * dt);
+    if (!e.awake) {
+      if (grounded) {
+        e.vx = 0;
+        move(s, e, dt, true);
+      }
+    } else {
+      // Faults of a wave always know where you are, so a room can never stall.
+      const sees = e.wave || (Math.abs(dx) < 430 && Math.abs(dy) < 250 && s.clearPath(c.x, c.y, s.x + 11, s.y + 12));
+      BRAINS[e.kind](s, e, { dt, k, deep, dx, dy, dist, side, sees });
+      if (!e.hp) continue;
+    }
+    dress(s, e, F);
+    touch(s, e, dx);
+  }
+  if (s.enemies.length > 60) s.enemies = s.enemies.filter((e) => e.hp);
+}
+interface View {
+  dt: number;
+  k: number;
+  deep: number;
+  dx: number;
+  dy: number;
+  dist: number;
+  side: number;
+  sees: boolean;
+}
+type Brain = (s: PlayScene, e: Enemy, v: View) => void;
+
+const walkHome = (e: Enemy, speed: number) => {
+  if (Math.abs(e.x - e.hx) > 95) e.dir = Math.sign(e.hx - e.x);
+  e.vx = e.dir * speed;
+};
+/** Echo beetle, and the small copies of the address thief. Notices you early, runs, then lunges. */
+const runner: Brain = (s, e, v) => {
+  const small = e.kind === 'k',
+    near = v.sees && Math.abs(v.dy) < 95;
+  if (e.state === 'patrol') {
+    walkHome(e, 58);
+    if (near && e.timer <= 0) {
+      go(e, 'chase', 2.6);
+      sfx.alert();
+    }
+  } else if (e.state === 'chase') {
+    e.dir = v.side;
+    e.vx = e.dir * (small ? 158 : 128) * v.k;
+    if (Math.abs(v.dx) < 165 && Math.abs(v.dy) < 60 && e.ground) {
+      go(e, 'aim', small ? 0.26 : 0.36);
+    } else if (e.timer <= 0) go(e, near ? 'chase' : 'patrol', 1.5);
+  } else if (e.state === 'aim') {
+    e.vx = 0;
+    if (e.timer <= 0) {
+      go(e, 'rush', 0.5);
+      e.vx = e.dir * 405;
+      e.vy = small || v.dy < -36 ? -420 : -110;
+      s.burst(e.x + e.w / 2, e.y + e.h, 0xff6e89, 6);
+    }
+  } else if (e.state === 'rush') {
+    e.vx = e.dir * 405;
+    if (e.timer <= 0) go(e, 'rest', 0.46);
+  } else {
+    e.vx *= 1 - Math.min(1, 7 * v.dt);
+    if (e.timer <= 0) go(e, near ? 'chase' : 'patrol', 1.6);
+  }
+  const hit = move(s, e, v.dt, e.state !== 'rest');
+  if (hit.wall && e.state === 'chase' && e.ground) e.vy = -560;
+  else if (hit.wall || hit.lip) {
+    if (e.state === 'patrol') e.dir *= -1;
+    if (e.state === 'rush') go(e, 'rest', 0.5);
+  }
+};
+const float = (s: PlayScene, e: Enemy, tx: number, ty: number, max: number, dt: number) => {
+  e.vx = Phaser.Math.Clamp((tx - e.x) * 2.6, -max, max);
+  e.vy = Phaser.Math.Clamp((ty - e.y) * 2.6, -max, max);
+  if (e.wave) {
+    // Wave fliers drift through decks to reach you, but stay inside the room.
+    const nx = e.x + e.vx * dt,
+      ny = e.y + e.vy * dt;
+    if (nx > 1.2 * TILE && nx < (s.fl.w - 1.2) * TILE - e.w) e.x = nx;
+    if (ny > 2.2 * TILE && ny < (s.fl.boss?.deck ?? 17) * TILE - e.h) e.y = ny;
+  } else glide(s, e, dt);
+};
+function glide(s: PlayScene, e: Enemy, dt: number) {
+  let bump = false;
+  const nx = e.x + e.vx * dt,
+    ny = e.y + e.vy * dt;
+  if (s.hits(nx, e.y, e.w, e.h)) bump = true;
+  else e.x = nx;
+  if (s.hits(e.x, ny, e.w, e.h)) bump = true;
+  else e.y = ny;
+  return bump;
+}
+const BRAINS: Record<Kind, Brain> = {
+  e: runner,
+  k: runner,
+  /** Tag moth: two dives in a row on deeper floors. */
+  f: (s, e, v) => {
+    if (e.state === 'patrol' || e.state === 'chase') {
+      const hunt = v.sees && (e.wave || v.dist < 400);
+      if (hunt) float(s, e, s.x - v.side * 150, s.y - 105 + Math.sin(e.t * 3) * 18, 205 * v.k, v.dt);
+      else float(s, e, e.hx + 70 * Math.sin(e.t), e.hy + 24 * Math.sin(e.t * 2), 100, v.dt);
+      if (hunt && e.timer <= 0) {
+        go(e, 'aim', 0.5);
+        aim(e, s, 395);
+        sfx.alert();
+      }
+    } else if (e.state === 'aim') {
+      if (e.timer <= 0) {
+        go(e, 'rush', 0.72);
+        e.shots++;
+      }
+    } else if (e.state === 'rush') {
+      if (glide(s, e, v.dt) || e.timer <= 0) {
+        if (v.deep >= 3 && e.shots % 2 === 1 && v.sees) {
+          go(e, 'aim', 0.34);
+          aim(e, s, 395);
+        } else go(e, 'rest', 0.55);
+      }
+    } else {
+      float(s, e, e.x, e.y - 40, 90, v.dt);
+      if (e.timer <= 0) go(e, 'patrol', 0.55);
+    }
+  },
+  '1': medusa,
+  '2': medusa,
+  '3': medusa,
+  /** Trunk ram: cannot turn during a charge. A wall stuns it and opens the shell. */
+  r: (s, e, v) => {
+    const near = v.sees && Math.abs(v.dy) < 85;
+    if (e.state === 'patrol' || e.state === 'chase') {
+      if (near) {
+        e.dir = v.side;
+        e.vx = e.dir * 72 * v.k;
+        if (e.timer <= 0) {
+          go(e, 'aim', 0.6);
+          sfx.alert();
+        }
+      } else walkHome(e, 42);
+    } else if (e.state === 'aim') {
+      e.vx = -e.dir * 34;
+      if (e.timer <= 0) {
+        go(e, 'rush', 1.5);
+        sfx.dash();
+      }
+    } else if (e.state === 'rush') {
+      e.vx = e.dir * 465 * Math.min(1.12, v.k);
+      if (e.timer <= 0) go(e, 'rest', 0.65);
+    } else {
+      e.vx *= 1 - Math.min(1, 6 * v.dt);
+      if (e.timer <= 0) go(e, 'patrol', 0.45);
+    }
+    const hit = move(s, e, v.dt, true);
+    if (e.state === 'rush' && hit.wall) {
+      go(e, 'stun', 1.75);
+      e.vx = -e.dir * 120;
+      e.vy = -240;
+      sfx.boom();
+      s.quake(0.005, 150);
+      s.burst(e.x + e.w / 2 + e.dir * 28, e.y + 18, 0xffe2a0, 16);
+    } else if (hit.lip && e.state === 'rush') go(e, 'rest', 0.8);
+    else if ((hit.lip || hit.wall) && e.state === 'patrol' && !near) e.dir *= -1;
+  },
+  /** Flood wasp: keeps its distance and shoots spreads. */
+  v: (s, e, v) => {
+    if (!v.sees && e.state !== 'aim') {
+      float(s, e, e.hx + 90 * Math.sin(e.t * 0.8), e.hy + 26 * Math.sin(e.t * 1.7), 120, v.dt);
+      return;
+    }
+    const post = Math.sin(e.t * 0.9 + e.hx) > 0 ? 1 : -1;
+    e.dir = v.side;
+    if (e.state === 'aim') {
+      float(s, e, e.x, e.y + Math.sin(e.t * 30) * 2, 40, v.dt);
+      if (e.timer <= 0) {
+        const n = v.deep >= 5 ? 3 : v.deep >= 3 ? 2 : 1,
+          a = Math.atan2(v.dy, v.dx);
+        for (let i = 0; i < n; i++) fire(s, mid(e).x, mid(e).y, a + (i - (n - 1) / 2) * 0.27, calm() ? 170 : 238, 30);
+        sfx.volley();
+        go(e, 'rest', 1.15);
+      }
+    } else {
+      float(s, e, s.x + post * 185, s.y - 118 + Math.sin(e.t * 2.4) * 30, 235 * v.k, v.dt);
+      if (e.timer <= 0) {
+        if (e.state === 'rest') go(e, 'patrol', 0.35);
+        else {
+          go(e, 'aim', 0.52);
+          aim(e, s, 238);
+          sfx.alert();
+        }
+      }
+    }
+  },
+  /** Broadcast turret: a fan in every direction, then an aimed burst. */
+  t: (s, e, v) => {
+    e.vx = 0;
+    move(s, e, v.dt, true);
+    if (e.state === 'aim') {
+      if (e.timer <= 0) {
+        const c = mid(e),
+          speed = calm() ? 140 : 196,
+          fan = e.shots++ % 2 === 0;
+        if (fan) {
+          const n = v.deep >= 4 ? 7 : 5;
+          for (let i = 0; i < n; i++) fire(s, c.x, c.y - 14, Math.PI + (i / (n - 1)) * Math.PI, speed, 20);
+        } else
+          for (const d of v.deep >= 4 ? [-0.22, 0, 0.22] : [0, 0.2])
+            fire(s, c.x, c.y - 14, Math.atan2(v.dy + 14, v.dx) + d, speed * 1.35, 10);
+        sfx.volley();
+        go(e, 'rest', 1.2);
+      }
+    } else if (e.timer <= 0 && v.sees) {
+      go(e, 'aim', 0.68);
+      aim(e, s, 196);
+      sfx.alert();
+    }
+  },
+  /** Port crab: leaps at you and shakes the floor when it lands. */
+  h: (s, e, v) => {
+    const near = v.sees && v.dist < 390;
+    if (e.state === 'patrol' || e.state === 'chase') {
+      if (near) e.vx = v.side * 66 * v.k;
+      else walkHome(e, 44);
+      if (near && e.timer <= 0 && e.ground) go(e, 'aim', 0.42);
+    } else if (e.state === 'aim') {
+      e.vx = 0;
+      if (e.timer <= 0) {
+        go(e, 'rush', 9);
+        e.vx = Phaser.Math.Clamp(v.dx * 1.28, -330, 330);
+        e.vy = -660;
+        e.ground = false;
+        sfx.jump();
+      }
+    } else if (e.state === 'rush') {
+      if (e.ground) {
+        go(e, 'rest', 0.62);
+        e.vx = 0;
+        shock(s, e.x + e.w / 2, e.y + e.h, 235 + v.deep * 8);
+        s.quake(0.003, 90);
+      }
+    } else {
+      e.vx *= 1 - Math.min(1, 7 * v.dt);
+      if (e.timer <= 0) go(e, 'patrol', 0.38);
+    }
+    const hit = move(s, e, v.dt, e.state !== 'rush');
+    if (hit.wall && e.state === 'rush') e.vx = 0;
+    if ((hit.wall || hit.lip) && e.state === 'patrol' && !near) e.dir *= -1;
+  },
+  /** Address thief: walks you down with hops, splits in two when it falls. */
+  m: (s, e, v) => {
+    const near = v.sees && Math.abs(v.dy) < 150;
+    if (e.state === 'rest') {
+      e.vx *= 1 - Math.min(1, 7 * v.dt);
+      if (e.timer <= 0) go(e, 'patrol', 0.4);
+    } else if (near) {
+      e.dir = v.side;
+      e.vx = e.dir * 112 * v.k;
+      if (e.timer <= 0 && e.ground && Math.abs(v.dx) < 210) {
+        e.vy = -520;
+        e.vx = e.dir * 250;
+        go(e, 'rush', 0.6);
+      }
+    } else walkHome(e, 48);
+    if (e.state === 'rush') {
+      e.vx = e.dir * 250;
+      if (e.timer <= 0 && e.ground) go(e, 'patrol', 0.95);
+    }
+    const hit = move(s, e, v.dt, true);
+    if (hit.wall && near && e.ground) e.vy = -560;
+    else if ((hit.wall || hit.lip) && !near) e.dir *= -1;
+  },
+  /** Evil twin: drifts unseen, appears behind you and slashes. */
+  n: (s, e, v) => {
+    if (e.state === 'patrol' || e.state === 'chase') {
+      float(s, e, v.sees ? s.x - v.side * 200 : e.hx, (v.sees ? s.y : e.hy) - 20 + 26 * Math.sin(e.t * 2), 120, v.dt);
+      if (v.sees && e.timer <= 0) {
+        const behind = s.x + 11 - s.face * 118 - e.w / 2,
+          front = s.x + 11 + s.face * 118 - e.w / 2;
+        const spot = [behind, front].find((x) => !s.hits(x, s.y - 14, e.w, e.h));
+        if (spot === undefined) {
+          e.timer = 0.5;
+          return;
+        }
+        s.burst(mid(e).x, mid(e).y, 0x9b6bff, 8);
+        e.x = spot;
+        e.y = s.y - 14;
+        e.dir = Math.sign(s.x + 11 - mid(e).x) || 1;
+        s.burst(mid(e).x, mid(e).y, 0xff6fb5, 14);
+        go(e, 'aim', 0.5);
+        aim(e, s, 480);
+        sfx.alert();
+      }
+    } else if (e.state === 'aim') {
+      if (e.timer <= 0) {
+        go(e, 'rush', 0.42);
+        sfx.dash();
+      }
+    } else if (e.state === 'rush') {
+      if (glide(s, e, v.dt) || e.timer <= 0) go(e, 'stun', 0.95);
+    } else {
+      e.vx *= 1 - Math.min(1, 6 * v.dt);
+      e.vy = 0;
+      glide(s, e, v.dt);
+      if (e.timer <= 0) go(e, 'patrol', Math.max(0.9, 1.7 - v.deep * 0.08));
+    }
+  },
+};
+function aim(e: Enemy, s: PlayScene, speed: number) {
+  const c = mid(e),
+    a = Math.atan2(s.y + 14 - c.y, s.x + 11 - c.x);
+  e.vx = Math.cos(a) * speed;
+  e.vy = Math.sin(a) * speed;
+  e.dir = Math.sign(e.vx) || 1;
+}
+function medusa(s: PlayScene, e: Enemy, v: View) {
+  const id = Number(e.kind) * 10;
+  e.x = e.hx + 30 * Math.sin(e.t * 0.9);
+  e.y = e.hy + 14 * Math.sin(e.t * 2);
+  if (e.state === 'aim') {
+    if (e.timer <= 0) {
+      const c = mid(e),
+        a = Math.atan2(e.vy, e.vx);
+      for (const d of v.deep >= 5 ? [-0.24, 0, 0.24] : [0]) fire(s, c.x, c.y, a + d, calm() ? 170 : 228, id);
+      go(e, 'rest', 1.25);
+      sfx.volley();
+    }
+  } else if (e.timer <= 0 && v.dist < 340) {
+    aim(e, s, 228);
+    go(e, 'aim', 0.68);
+    sfx.alert();
+  }
+}
+
+function dress(s: PlayScene, e: Enemy, F: Form) {
+  const c = mid(e),
+    aiming = e.state === 'aim',
+    rush = e.state === 'rush';
+  let frame = e.awake ? Math.floor(e.t * (F.fly ? 13 : 9)) % 4 : 0;
+  if (e.kind === 'h') frame = !e.ground ? (e.vy < 0 ? 2 : 3) : aiming ? 1 : e.vx && e.t % 0.3 < 0.15 ? 3 : 0;
+  if (e.kind === 'r' && e.state === 'stun') frame = 0;
+  let sx = F.size,
+    sy = F.size;
+  if (aiming && !F.fly) {
+    sy *= 0.84;
+    sx *= 1.08;
+  }
+  if (e.kind === 'm' || e.kind === 'k') {
+    const w = Math.sin(e.t * 9) * 0.05 + (e.ground ? 0 : -0.1);
+    sx *= 1 + w;
+    sy *= 1 - w;
+  }
+  // Ground sprites stand on the bottom edge of their body. The art has a small margin under the feet.
+  const y = F.fly ? c.y + Math.sin(e.t * 4) * 3 : e.y + e.h - sy * 0.5 + F.size * (e.kind === 'e' ? 0.19 : e.kind === 'h' ? 0.18 : 0.13);
+  let turn = 0;
+  if (e.kind === 'f' && rush) turn = e.vy * e.dir * 0.001;
+  if (e.kind === 'v') turn = e.dir * (aiming ? 0.3 : 0.06 * Math.sin(e.t * 5));
+  if (e.kind === 'r') turn = e.state === 'stun' ? Math.sin(e.t * 22) * 0.07 : rush ? e.dir * 0.09 : 0;
+  if (e.kind === 'n' && rush) turn = e.dir * 0.3;
+  const hidden = e.kind === 'n' && (e.state === 'patrol' || e.state === 'chase');
+  e.img
+    .setTexture(F.tex + frame)
+    .setPosition(c.x, y)
+    .setDisplaySize(sx, sy)
+    .setFlipX(e.dir < 0)
+    .setRotation(turn)
+    .setAlpha(!e.awake ? 0.66 : hidden ? 0.13 + 0.07 * Math.sin(e.t * 9) : 1);
+  if (e.flash > 0.08) e.img.setTintFill(0xffffff);
+  else if (aiming) e.img.setTint(0xff9a99);
+  else if (e.state === 'stun') e.img.setTint(0xffe9a8);
+  else e.img.clearTint();
+  if (e.lens) e.lens.setPosition(c.x, y - 5);
+}
+
+function touch(s: PlayScene, e: Enemy, dx: number) {
+  if (s.dead || s.x >= e.x + e.w || s.x + 22 <= e.x || s.y >= e.y + e.h || s.y + 30 <= e.y) return;
+  if (e.kind === 'n' && e.state !== 'rush') return;
+  if (s.dashT > 0) {
+    if (save.abilities.flare && strikeFoe(s, e, s.vlan, 1, 'dash')) s.dashCd = 0;
+    return;
+  }
+  if (e.lens) return;
+  if (s.vy > 65 && s.y + 30 - e.y < 15) {
+    strikeFoe(s, e, s.vlan, 1, 'stomp');
+    s.bounce();
+    return;
+  }
+  if (e.flash > 0 || e.state === 'stun') return;
+  s.hurt(1, dx > 0 ? 1 : -1);
+}
+
+/** Warnings, health pips and sleep marks drawn over the faults. */
+export function drawFoes(s: PlayScene, g: Phaser.GameObjects.Graphics, t: number) {
+  for (const e of s.enemies) {
+    if (!e.hp || Math.abs(e.x - s.x) > 620) continue;
+    const { x, y } = mid(e);
+    if (e.lens) g.lineStyle(2, vlanById(Number(e.kind) * 10).color, 0.7).strokeCircle(x, y, 35 + Math.sin(t * 4) * 2);
+    if (!e.awake) {
+      for (let i = 0; i < 3; i++)
+        g.fillStyle(0xcfeaff, 0.55).fillCircle(x + 7 + i * 5, y - 22 - i * 3 + Math.sin(t * 3), 2 - i * 0.4);
+      continue;
+    }
+    if (e.max > 1 && e.hp < e.max)
+      for (let i = 0; i < e.max; i++)
+        g.fillStyle(i < e.hp ? 0xff7f94 : 0x2a2f4c, 0.95).fillRoundedRect(x - e.max * 5 + i * 10, e.y - 20, 8, 4, 2);
+    if (e.state === 'aim') {
+      g.lineStyle(2.4, 0xff6478, 0.9).strokeCircle(x, y, 24 + Math.max(0, e.timer) * 26);
+      if (e.kind === 'r')
+        for (let i = 1; i < 12; i++) {
+          const u = x + e.dir * (30 + i * 26);
+          g.fillStyle(0xff8a6a, 0.85 - i * 0.065).fillTriangle(u, e.y + 16, u, e.y + 34, u + e.dir * 13, e.y + 25);
+        }
+      else if (e.kind !== 'h' && e.kind !== 'k' && e.kind !== 'e')
+        for (let i = 1; i < 10; i++)
+          g.fillStyle(0xffb287, 1 - i * 0.078).fillCircle(x + e.vx * i * 0.045, y + e.vy * i * 0.045, 2);
+      g.fillStyle(0xffce79)
+        .fillRect(x - 2, e.y - 33, 4, 10)
+        .fillCircle(x, e.y - 18, 2.4);
+    } else if (e.state === 'rush' && (F2.has(e.kind) || e.kind === 'r'))
+      g.fillStyle(0xff4477, 0.5).fillTriangle(x - 7, y - 12, x + 7, y + 12, x - e.vx * 0.2, y - (e.kind === 'r' ? 0 : e.vy * 0.2));
+    else if (e.state === 'stun')
+      for (let i = 0; i < 3; i++) {
+        const a = t * 5 + i * 2.09;
+        g.fillStyle(0xffe27a).fillCircle(x + Math.cos(a) * 20, e.y - 12 + Math.sin(a) * 6, 2.6);
+      }
+  }
+}
+const F2 = new Set<Kind>(['f', 'e', 'k', 'n']);

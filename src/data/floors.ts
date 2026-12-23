@@ -3,10 +3,41 @@
  *  # solid   ^ spikes   o coin   K knowledge card   S save socket   L lesson terminal   N sleeping guard (talk)   T sign
  *  1 2 3 prism medusae (VLAN 10/20/30)   e echo (walker)   f flier   Z boss   U stairs up   X stairs down   g gate (opens by a condition)
  *  a b c d  doors of VLAN 10 / 20 / 30 / 99 (pass only if your colour matches)   A B C D  colour sockets (need the paint ability)
+ *  r ram   v flood wasp   t broadcast turret   h port crab   m address thief   n evil twin   y first guardian's gate   G trial chip
  */
 export const TILE = 32;
 export const ROWS = 20;
+/** Moving parts, in tile units. A car carries the courier, a press crushes, a beam burns other VLANs, a blink deck follows a radio channel. */
+export type Machine =
+  | { kind: 'car'; a: [number, number]; b: [number, number]; w: number; period: number }
+  | { kind: 'press'; x: number; top: number; bottom: number; period: number; phase: number }
+  | { kind: 'beam'; x: number; top: number; bottom: number; vlan: number }
+  | { kind: 'blink'; x: number; y: number; w: number; ch: 0 | 1 | 2 };
+/** The guardian of a floor. `arena` is the first tile of its room and `end` the last one. */
+export interface BossRoom {
+  id: string;
+  name: string;
+  arena: number;
+  end: number;
+  deck: number;
+  hp: number;
+  shield: boolean;
+  /** Opening volley pattern and the special moves it rotates through. */
+  pattern: number;
+  moves: Move[];
+}
+export type Move = 'slam' | 'dash' | 'spiral' | 'strikes' | 'summon';
+/** Waves of foes. Each entry is a string of enemy letters. */
+export interface Trial {
+  waves: string[];
+  chip?: string;
+  endless?: boolean;
+}
 export interface Floor {
+  tier: number;
+  machines?: Machine[];
+  boss?: BossRoom;
+  trial?: Trial;
   id: string;
   parent?: string;
   chapter?: Chapter;
@@ -62,6 +93,7 @@ function lobby(): Floor {
   g.coins(31, 13, 2).coins(35, 11, 2).set(39, 9, 'K').coins(43, 11, 2).coins(10, 15, 3).coins(18, 15, 3, 2);
   return {
     id: 'lobby',
+    tier: 0,
     title: 'הלובי',
     sub: 'למעלה העיר, למטה המגדל',
     mood: 'lobby',
@@ -73,7 +105,7 @@ function lobby(): Floor {
   };
 }
 function f1(): Floor {
-  const W = 112,
+  const W = 186,
     g = new G(W)
       .fill(0, 0, W, 2)
       .fill(0, 0, 1, 20)
@@ -82,7 +114,9 @@ function f1(): Floor {
     .ground(20, 34)
     .ground(38, 60)
     .ground(61, 90)
-    .ground(94, W - 1);
+    .ground(94, 118)
+    .ground(123, 131)
+    .ground(136, W - 1);
   g.set(63, 16, 'P').set(63, 7, 'Q').set(98, 16, 'H');
   g.plat(7, 14, 3).plat(11, 11, 3).coins(7, 13, 3).coins(11, 10, 3);
   g.plat(79, 10, 3).plat(84, 8, 4).coins(79, 9, 3).coins(84, 7, 4).set(86, 5, 'f');
@@ -98,9 +132,28 @@ function f1(): Floor {
   g.set(52, 16, '^').set(53, 16, '^').set(58, 16, 'S').coins(55, 14, 3);
   g.set(70, 16, 'e').set(74, 16, 'e').set(78, 16, 'e').set(76, 12, 'f').coins(66, 15, 3).coins(82, 15, 3, 2);
   g.plat(67, 15, 3).plat(72, 13, 5).coins(73, 12, 3);
-  g.coins(91, 14, 3).set(96, 16, 'S').set(100, 16, 'L').fill(105, 2, 1, 15, 'g').set(108, 16, 'X');
+  g.coins(91, 14, 3).set(96, 16, 'S').set(100, 16, 'L').fill(105, 2, 1, 15, 'g');
+  g.set(28, 14, 'e').set(43, 13, 'e').set(56, 16, 't').set(47, 7, 'f').set(87, 16, 'e').set(89, 11, 'f');
+  // Past the lesson gate: the echo gallery and the first guardian
+  g.set(110, 16, 'e').set(114, 16, 'e').set(117, 11, 'f').coins(119, 14, 4);
+  g.set(130, 16, 'S').set(126, 16, 't').plat(124, 13, 3).coins(124, 12, 3).coins(132, 14, 4).plat(129, 10, 4).coins(129, 9, 4);
+  g.set(139, 16, 'e').set(142, 16, 'r').set(140, 10, 'f').set(146, 10, 'f').set(147, 16, 'e');
+  g.plat(141, 13, 4).coins(141, 12, 4);
+  g.set(153, 16, 'S').plat(160, 14, 3).plat(172, 14, 3).set(166, 11, 'Z').fill(181, 2, 1, 15, 'y').set(183, 16, 'X');
   return {
     id: 'f1',
+    tier: 1,
+    boss: {
+      id: 'flood',
+      name: 'שטף ההד',
+      arena: 154,
+      end: 180,
+      deck: 17,
+      hp: 15,
+      shield: false,
+      pattern: 1,
+      moves: ['slam'],
+    },
     title: 'קומת האפור',
     sub: 'רשת שטוחה: כל פינג נשמע בכל מקום',
     mood: 'gray',
@@ -168,11 +221,26 @@ function f2(): Floor {
     .coins(103, 14, 2);
   for (let x = 90; x <= 104; x++) g.set(x, 16, '^');
   g.set(95, 11, 'f').set(108, 16, 'C').set(109, 16, 'D').fill(112, 2, 1, 15, 'd');
+  g.set(30, 16, 'e').set(39, 16, 'e').set(36, 6, 'f');
+  g.set(50, 11, 'v').set(59, 16, 'e').set(64, 16, 'h').set(68, 16, 'e').set(78, 16, 'e').set(72, 5, 'v');
+  g.set(107, 16, 'h').set(100, 8, 'f').set(82, 9, 'f');
   // region 5: the boss arena (sockets on both sides and the middle)
   g.set(114, 16, 'D').set(116, 16, 'S').set(118, 16, 'A').set(131, 16, 'B').set(144, 16, 'C').set(130, 10, 'Z');
   g.fill(147, 2, 1, 15, 'g').set(149, 16, 'X');
   return {
     id: 'f2',
+    tier: 2,
+    boss: {
+      id: 'colorManager',
+      name: 'מנהל הצבעים',
+      arena: 114,
+      end: 146,
+      deck: 17,
+      hp: 21,
+      shield: true,
+      pattern: 2,
+      moves: ['summon', 'strikes'],
+    },
     title: 'קומת הצבעים',
     sub: 'דלת נפתחת רק לצבע שלה',
     mood: 'color',
@@ -186,7 +254,17 @@ function f2(): Floor {
   };
 }
 // P is a hidden passage, Q a ceiling switch, H a workshop and R a memory shard.
-export const PASSAGES: Record<string, string> = { lobby: 'spire', f1: 'echo', f2: 'prism' };
+export const PASSAGES: Record<string, string> = {
+  lobby: 'spire',
+  f1: 'echo',
+  f2: 'prism',
+  f3: 't3',
+  f4: 't4',
+  f5: 't5',
+  f6: 't6',
+  f7: 't7',
+  f8: 'abyss',
+};
 export const MEMORIES: Record<string, string> = {
   spire: 'בליל השטף טיפסתי לכאן. מעל העיר עוד נצנצו שלושה כוכבים, אחד לכל רשת.',
   echo: 'ההד נשא הודעה אחת לכל החדרים בבת אחת. לרגע שכחתי איזה מהקולות שלי.',
@@ -220,6 +298,7 @@ function chamber(parent: Floor, title: string, sub: string, accent: number): Flo
   }
   return {
     id,
+    tier: { spire: 0, echo: 1, prism: 2 }[id]!,
     w,
     title,
     sub,
@@ -297,15 +376,25 @@ function tower(num: number): Floor {
   const [title, boss, name, accent, message, hint] = zones[num - 3];
   const [w, h, start, deck] = (
     {
-      3: [110, 44, 41, 20],
-      4: [116, 42, 32, 17],
-      5: [118, 48, 12, 44],
-      6: [112, 40, 36, 16],
-      7: [120, 56, 53, 13],
+      3: [178, 44, 41, 20],
+      4: [180, 42, 32, 17],
+      5: [180, 48, 12, 44],
+      6: [180, 40, 36, 16],
+      7: [190, 56, 53, 13],
     } as Record<number, number[]>
   )[num];
+  // `wing` is where the climb ends and the machine wing begins.
   const arena = w - 31,
-    links: Link[] = [];
+    wing = [79, 85, 87, 81, 89][num - 3],
+    links: Link[] = [],
+    machines: Machine[] = [];
+  const car = (a: [number, number], b: [number, number], period: number, w = 4) =>
+    machines.push({ kind: 'car', a, b, w, period });
+  const press = (x: number, phase: number, period = 2.7) =>
+    machines.push({ kind: 'press', x, top: deck - 7, bottom: deck, period, phase });
+  const beam = (x: number, top: number, bottom: number, vlan: number) =>
+    machines.push({ kind: 'beam', x, top, bottom, vlan });
+  const blink = (x: number, y: number, ch: 0 | 1 | 2, w = 3) => machines.push({ kind: 'blink', x, y, w, ch });
   const g = new G(w, h)
     .fill(0, 0, w, 2)
     .fill(0, 0, 1, h)
@@ -316,6 +405,9 @@ function tower(num: number): Floor {
     links.push({ a, b, tag, mode: tag ? 'route' : 'rail' });
     g.set(...a, 'O').set(...b, 'O');
   };
+  const pit = (a: number, b: number, y = deck + 6) => g.fill(a, y, b - a + 1, 1, '^').fill(a, y + 1, b - a + 1, 2);
+  const secret = (x: number, y: number, star: number) => g.set(x, y - 1, 'P').set(x, star, 'Q');
+  const o = wing;
   const shaft = (x: number, base: number, top: number) => {
     g.fill(x, top - 3, 1, base - top + 1).fill(x + 5, top, 3, base - top + 1);
     for (let y = base - 2; y > top; y -= 3) g.set(x + 1 + (y % 2) * 3, y, 'o');
@@ -345,8 +437,22 @@ function tower(num: number): Floor {
     g.set(45, 20, 'I');
     stair(66, 25);
     stair(71, 22);
-    pad(76, arena, 20);
+    pad(76, o + 2, 20);
     g.set(69, 20, 'f').set(78, 19, 'H');
+    g.set(20, 23, 'e').set(33, 17, 'v').set(47, 16, 'r').set(55, 9, 'e').set(63, 26, 'e').set(60, 22, 'f').set(73, 17, 'v');
+    // Freight wing: trams over the shaft
+    pit(o + 3, o + 57);
+    car([o + 4, 20], [o + 14, 20], 7);
+    pad(o + 19, o + 27, 20);
+    g.set(o + 20, 19, 'S').set(o + 25, 19, 't').set(o + 12, 14, 'v');
+    secret(o + 22, 20, 12);
+    car([o + 29, 20], [o + 29, 10], 6.4);
+    pad(o + 34, o + 47, 10);
+    g.set(o + 38, 9, 'r').set(o + 45, 9, 'e').set(o + 41, 5, 'v').coins(o + 35, 8, 5, 2);
+    car([o + 49, 10], [o + 55, 17], 6);
+    g.set(o + 53, 7, 'f').coins(o + 50, 7, 3, 2);
+    pad(o + 59, arena, 20);
+    g.set(o + 63, 19, 'r').set(o + 66, 15, 'v');
   } else if (num === 4) {
     pad(20, 31, 32);
     g.set(17, 31, 'A').set(21, 31, 'e');
@@ -372,7 +478,26 @@ function tower(num: number): Floor {
     g.set(74, 29, 'S');
     shaft(75, 30, 20);
     stair(83, 18);
-    pad(86, arena, 17);
+    pad(86, o + 14, 17);
+    g.set(24, 31, 'm').set(30, 25, 'h').set(41, 11, 'm').set(49, 12, 'v').set(53, 30, 'm').set(63, 30, 'h').set(77, 25, 'v');
+    // Routing wing: burning sub-interfaces. Only the matching VLAN walks through.
+    g.set(o + 4, 16, 'A').set(o + 12, 16, 't').set(o + 9, 10, 'v');
+    beam(o + 7, 2, 17, 10);
+    pit(o + 15, o + 18);
+    g.coins(o + 15, 14, 4);
+    pad(o + 19, o + 32, 17);
+    g.set(o + 21, 16, 'S').set(o + 23, 16, 'C').set(o + 28, 16, 'm');
+    beam(o + 25, 2, 17, 30);
+    g.fill(o + 33, 2, 2, h - 2);
+    pad(o + 35, o + 45, 8);
+    link([o + 31, 16], [o + 37, 7], 30);
+    g.set(o + 41, 7, 'h').set(o + 44, 7, 'm').set(o + 43, 4, 'v');
+    secret(o + 39, 8, 3);
+    g.plat(o + 48, 11, 3).coins(o + 48, 10, 3).plat(o + 52, 14, 3).coins(o + 52, 13, 3);
+    pit(o + 46, o + 54, 23);
+    pad(o + 55, arena, 17);
+    g.set(o + 56, 16, 'B').set(o + 62, 16, 'r');
+    beam(o + 59, 2, 17, 20);
   } else if (num === 5) {
     pad(20, 24, 12);
     g.set(18, 11, '!').fill(22, 2, 1, 10, '=');
@@ -392,6 +517,14 @@ function tower(num: number): Floor {
     stair(69, 35, 3);
     g.plat(74, 32, 4);
     g.set(76, 31, 'I');
+    g.set(21, 11, 'e').set(41, 28, 'm').set(33, 28, 'h').set(46, 28, 'm').set(60, 32, 'h').set(66, 43, 'h').set(74, 43, 'm').set(70, 37, 'v');
+    // Press hall: a roofed corridor under five crushers
+    g.fill(o + 6, 2, 1, 33).fill(o + 6, 34, 44, 3);
+    for (const [i, x] of [o + 9, o + 15, o + 21, o + 34, o + 40].entries()) press(x, (i * 0.37) % 1);
+    g.set(o + 3, 43, 'h').set(o + 13, 43, 'm').set(o + 19, 43, 'e').coins(o + 9, 42, 3).coins(o + 15, 42, 3).coins(o + 21, 42, 3);
+    g.set(o + 27, 43, 'S').set(o + 31, 43, 't').set(o + 38, 43, 'm').set(o + 45, 43, 'r');
+    secret(o + 29, 44, 38);
+    g.set(o + 48, 43, '!').fill(o + 52, 2, 1, 42, '=').set(o + 57, 43, 'h').set(o + 55, 39, 'v');
     g.plat(69, 41, 4).coins(69, 40, 4).plat(74, 38, 4).coins(74, 37, 4);
   } else if (num === 6) {
     const wave = (x: number, y: number, len = 4) => g.fill(x, y, len, 1, '~').coins(x, y - 1, len);
@@ -414,7 +547,25 @@ function tower(num: number): Floor {
     wave(71, 20);
     wave(76, 18);
     g.set(73, 14, 'f');
-    pad(80, arena, 16);
+    pad(80, o + 2, 16);
+    g.set(39, 24, 'n').set(45, 24, 'h').set(28, 25, 'v').set(51, 17, 'v').set(63, 15, 'n').set(43, 35, 'n').set(53, 35, 'h');
+    // Channel wing: decks that exist only while their channel is on the air
+    pit(o + 3, o + 58);
+    blink(o + 4, 16, 0);
+    blink(o + 9, 15, 1);
+    blink(o + 14, 16, 2);
+    pad(o + 19, o + 29, 16);
+    g.set(o + 20, 15, 'S').set(o + 26, 15, 'n').set(o + 28, 15, 't').set(o + 11, 9, 'v').coins(o + 9, 13, 3);
+    secret(o + 23, 16, 8);
+    blink(o + 31, 14, 0);
+    blink(o + 36, 12, 1);
+    blink(o + 41, 10, 2);
+    g.set(o + 38, 6, '2').coins(o + 36, 10, 3);
+    pad(o + 46, o + 54, 9);
+    g.set(o + 49, 8, 'n').set(o + 52, 8, 'h').set(o + 50, 4, 'f');
+    blink(o + 56, 11, 0, 4);
+    pad(o + 60, arena, 16);
+    g.set(o + 64, 15, 'n').set(o + 66, 11, 'v');
   } else {
     const wind = (x: number, bottom: number, top: number) => g.fill(x, top - 3, 4, bottom - top + 3, 'W');
     wind(16, 53, 40);
@@ -439,7 +590,22 @@ function tower(num: number): Floor {
     g.set(54, 27, 'I');
     stair(77, 14);
     stair(82, 16);
-    pad(87, arena, 13);
+    pad(87, o + 2, 13);
+    g.set(29, 39, 'r').set(25, 35, 'v').set(47, 31, 'n').set(63, 20, 'h').set(58, 17, 'v').set(73, 10, 'n').set(61, 36, 'm').set(83, 11, 'v');
+    // Crown of the tower: wind, trams, coloured sunbeams and every kind of fault
+    pit(o + 3, o + 55, deck + 10);
+    wind(o + 4, 20, 8);
+    pad(o + 9, o + 19, 8);
+    g.set(o + 10, 7, 'S').set(o + 15, 7, 'r').set(o + 18, 7, 't').set(o + 13, 4, 'v');
+    secret(o + 12, 8, 3);
+    car([o + 21, 8], [o + 31, 13], 6.6);
+    g.set(o + 27, 6, '1').set(o + 33, 7, 'f').coins(o + 24, 6, 4, 2);
+    pad(o + 36, o + 48, 13);
+    g.set(o + 37, 12, 'B').set(o + 43, 12, 'n').set(o + 46, 12, 'm').coins(o + 41, 11, 5);
+    beam(o + 40, 2, 13, 20);
+    wind(o + 50, 20, 10);
+    pad(o + 56, arena, 13);
+    g.set(o + 57, 12, 'S').set(o + 61, 12, 'r').set(o + 65, 12, 'h').set(o + 64, 7, 'v');
     g.set(79, 10, 'f');
   }
   pad(arena, w - 2, deck);
@@ -454,6 +620,27 @@ function tower(num: number): Floor {
   const lesson = 'l' + (num + 28);
   return {
     id: 'f' + num,
+    tier: num,
+    machines,
+    boss: {
+      id: boss,
+      name,
+      arena,
+      end: w - 6,
+      deck,
+      hp: [24, 27, 27, 27, 42][num - 3],
+      shield: num === 7,
+      pattern: num,
+      moves: (
+        [
+          ['dash', 'summon'],
+          ['spiral', 'strikes'],
+          ['slam', 'summon'],
+          ['strikes', 'spiral'],
+          ['dash', 'spiral', 'strikes', 'slam', 'summon'],
+        ] as Move[][]
+      )[num - 3],
+    },
     title,
     sub: message,
     mood: boss,
@@ -486,9 +673,16 @@ function afterglow(): Floor {
     .set(48, 4, 'Q')
     .fill(52, 2, 1, 8, 'g')
     .plat(56, 10, 5)
-    .set(58, 9, 'X');
+    .set(58, 9, 'X')
+    .set(13, 29, 'P')
+    .set(25, 17, 'n')
+    .set(28, 14, 'v')
+    .set(46, 9, 'h')
+    .set(50, 9, 'm')
+    .set(40, 6, 'v');
   return {
     id: 'f8',
+    tier: 7,
     title: 'חדר ה־VLAN הנסתר',
     sub: 'הדליקו את שלושת הכוכבים בעזרת הפורטים, הרוח והפינג.',
     mood: 'afterglow',
@@ -501,19 +695,85 @@ function afterglow(): Floor {
   };
 }
 
+/** Locked rooms with waves of faults. The chip appears when the last wave is gone. */
+const TRIALS: Record<string, { title: string; sub: string; chip?: string; waves: string[] }> = {
+  t3: {
+    title: 'מוסך הרכבות',
+    sub: 'שלושה גלים. קפצו מעל קרנף דוהר: כשהוא פוגע בקיר, השריון נפתח.',
+    chip: 'lance',
+    waves: ['eef', 'ree', 'rvvf'],
+  },
+  t4: {
+    title: 'אולם המראות',
+    sub: 'שלושה גלים. נתקו את המשכפלים אחד אחד, כל אחד מתפצל לשניים.',
+    chip: 'mirror',
+    waves: ['mmf', 'hmv', 'tmmv'],
+  },
+  t5: {
+    title: 'קלחת הברזל',
+    sub: 'ארבעה גלים. הסרטנים מכים בקרקע. היו באוויר כשהם נוחתים.',
+    chip: 'thorns',
+    waves: ['hhe', 'hvm', 'trhe', 'rhhv'],
+  },
+  t6: {
+    title: 'חדר ההד הכפול',
+    sub: 'ארבעה גלים. התאום המרושע נעלם. פינג קרוב חושף ומהמם אותו.',
+    chip: 'twinping',
+    waves: ['nef', 'nnv', 'tnnh', 'nnvvm'],
+  },
+  t7: {
+    title: 'משמר השחר',
+    sub: 'חמישה גלים. כל התקלות של המגדל ביחד.',
+    chip: 'phoenix',
+    waves: ['ehf', 'rnv', 'tmmh', 'rnhvv', 'rrnnmv'],
+  },
+  abyss: {
+    title: 'התהום האינסופית',
+    sub: 'גלים בלי סוף, וכל גל חזק מקודמו. כמה תחזיקו? השיא נשמר ביומן.',
+    waves: [],
+  },
+};
+function trialRoom(parent: Floor, id: string): Floor {
+  const t = TRIALS[id],
+    w = 38,
+    g = new G(w)
+      .fill(0, 0, w, 2)
+      .fill(0, 0, 1, 20)
+      .fill(w - 1, 0, 1, 20)
+      .ground(0, w - 1);
+  g.set(2, 16, 'P').plat(7, 13, 5).plat(26, 13, 5).plat(16, 10, 6);
+  if (id === 't5') g.set(13, 16, '^').set(24, 16, '^');
+  if (id === 't7' || id === 'abyss') g.plat(3, 9, 3).plat(32, 9, 3);
+  if (id === 't4') g.set(9, 12, 'A').set(18, 9, 'B').set(28, 12, 'C');
+  if (t.chip) g.set(19, 16, 'G');
+  return {
+    id,
+    w,
+    tier: parent.tier,
+    title: t.title,
+    sub: t.sub,
+    accent: parent.accent,
+    mood: parent.mood,
+    sky: parent.sky,
+    parent: parent.id,
+    rows: g.rows(),
+    trial: { waves: t.waves, chip: t.chip, endless: id === 'abyss' },
+  };
+}
+
 const top = lobby(),
   gray = f1(),
   colors = f2();
+const deep = [3, 4, 5, 6, 7].map(tower),
+  glow = afterglow();
 export const FLOORS: Record<string, Floor> = {
   lobby: top,
   f1: gray,
   f2: colors,
-  f3: tower(3),
-  f4: tower(4),
-  f5: tower(5),
-  f6: tower(6),
-  f7: tower(7),
-  f8: afterglow(),
+  ...Object.fromEntries(deep.map((f) => [f.id, f])),
+  f8: glow,
+  ...Object.fromEntries(deep.map((f) => [PASSAGES[f.id], trialRoom(f, PASSAGES[f.id])])),
+  abyss: trialRoom(glow, 'abyss'),
   spire: chamber(top, 'מצפה הכנפיים', 'היכנסו מתחת לקיר התלוי. קפצו לידו ושוב בכל נגיעה בקיר הנגדי.', 0xffd56e),
   echo: chamber(gray, 'ארכיון ההד', 'הדליקו בירי למעלה שלושה כוכבים. אל הכוכב האמצעי תגיעו מהמדף הגבוה.', 0x9af8ff),
   prism: chamber(

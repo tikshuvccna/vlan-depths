@@ -60,9 +60,12 @@ export class Exploration {
       return true;
     }
     save.rooms[star.key] = true;
-    if (PASSAGES[this.floor.id]) {
+    const hidden = PASSAGES[this.floor.id] && !passageOpen(this.floor);
+    if (hidden) {
       save.rooms['passage:' + this.floor.id] = true;
       for (const img of this.portals) img.setVisible(true);
+    }
+    if (hidden && this.floor.id !== 'f8') {
       toast('מעבר סודי נפתח מתחת לכוכב. היכנסו בעזרת כפתור השימוש.');
     } else if (!this.complete) {
       toast('כוכבים דולקים · ' + this.stars.filter((s) => save.rooms[s.key]).length + ' / ' + this.stars.length, 1400);

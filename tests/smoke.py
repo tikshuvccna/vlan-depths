@@ -4,20 +4,23 @@ import os
 url = os.getenv('GAME_URL', 'http://localhost:5215/')
 errors = []
 
-def scene(floor, x):
+def scene(floor, x, foes=False):
     p.goto(f'{url}?floor={floor}&cheat&x={x}', wait_until='domcontentloaded')
     p.wait_for_function('window.__vd && __vd.ground')
     p.evaluate("""()=>{
       __vd.game.loop.sleep()
+      window.god=true
       window.sim=(keys,n,ms=1000/60)=>{
         for(const key of Array.from(keys))window.dispatchEvent(new KeyboardEvent('keydown',{key}))
-        for(let i=0;i<n;i++)__vd.update(performance.now(),ms)
+        for(let i=0;i<n;i++){if(window.god)__vd.inv=9;__vd.update(performance.now(),ms)}
         for(const key of Array.from(keys))window.dispatchEvent(new KeyboardEvent('keyup',{key}))
         const s=__vd
         return [+((s.x+11)/32).toFixed(2),+((s.y+30)/32).toFixed(2),s.boss?.hp,s.dead]
       }
     }""")
+    if not foes: p.evaluate(CLEAR)
 
+CLEAR='()=>{for(const e of __vd.enemies)if(e.hp){e.hp=0;e.img.destroy();e.lens?.destroy()}}'
 def sim(keys='', n=1, ms=1000/60):
     result=p.evaluate('args=>sim(...args)',[keys,n,ms])
     assert not result[3],result
@@ -38,7 +41,7 @@ def jump(frames, height):
     assert pos[1]==height,pos
 
 with sync_playwright() as pw:
-    b=pw.chromium.launch(args=['--enable-unsafe-swiftshader'])
+    b=pw.chromium.launch(channel='chromium',args=['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist'] if os.name=='nt' else ['--enable-unsafe-swiftshader'])
     p=b.new_page(viewport={'width':1024,'height':576},ignore_https_errors=True)
     p.on('pageerror',lambda e:errors.append(str(e)))
     p.route('https://fonts.googleapis.com/**',lambda r:r.abort())
@@ -71,7 +74,7 @@ with sync_playwright() as pw:
     sim(' ',20)
     assert sim(' ',15)[1]<4
     print('wings ok')
-    scene('f1',9)
+    scene('f1',9,True)
     assert p.evaluate('!__vd.enemies.find(e=>e.kind==="e").awake')
     sim('j')
     print('ping',p.evaluate('__vd.enemies.map(e=>[e.hp,e.awake])'))
@@ -94,16 +97,16 @@ with sync_playwright() as pw:
     scene('f2',118)
     assert p.evaluate('__vd.isSolid(22,16)')
     sim('j',30)
-    assert p.evaluate('__vd.boss.hp===9')
+    assert p.evaluate('__vd.boss.hp===21')
     for phase,vlan in enumerate([10,20,30]):
         socket(vlan)
         if phase==0:
             assert not p.evaluate('__vd.isSolid(22,16)')
-        for i in range(9):
+        for i in range(60):
             pos=sim(' j',46)
             print('boss',vlan,pos)
-            if pos[2]<=6-3*phase:break
-        assert pos[2]==6-3*phase,pos
+            if p.evaluate('__vd.boss.dead||__vd.boss.phase')!=phase:break
+        assert pos[2]==14-7*phase,pos
         if phase<2:
             sim('dj',93)
             print('next port',sim('',12))
@@ -214,7 +217,7 @@ with sync_playwright() as pw:
     jump(23,14)
 
     assert p.evaluate("__vd.shield && JSON.parse(localStorage['vlan-depths-v1']).rooms['memory:echo']")
-    p.evaluate("__vd.hurt()")
+    p.evaluate("window.god=false;__vd.inv=0;__vd.hurt()")
     assert not p.evaluate('__vd.shield')
     print('all three memories and shield ok')
     scene('lobby',26)
@@ -235,7 +238,7 @@ with sync_playwright() as pw:
     assert p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).maxHp===6")
     p.keyboard.press('Escape')
     print('shop purchases, single payment and reload ok')
-    scene('echo',12)
+    scene('echo',12,True)
     sim('kj',1)
     assert p.evaluate('__vd.pulse>0 && __vd.energy<3')
     sim('dj',60)

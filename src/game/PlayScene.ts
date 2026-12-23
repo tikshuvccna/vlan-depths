@@ -2,7 +2,12 @@ import Phaser from 'phaser';
 import { Exploration, passageOpen, readLetter } from './exploration';
 import { openWorkshop } from './workshop';
 import { drawMechanisms, repairKey, faultFor, linkAt, revealed, reveal, stationLabel } from './campaign';
-import { FLOORS, PASSAGES, TILE, type Floor } from '../data/floors';
+import { FLOORS, PASSAGES, TILE, type Floor, type Move } from '../data/floors';
+import { type Enemy, isFoe, spawnFoe, stepFoes, strikeFoe, wakeFoes, drawFoes } from './foes';
+import { Machines } from './machines';
+import { bossMax, special, startMove, stepMove, drawMove } from './bosses';
+import { TrialRun, takeChip } from './trial';
+import { plantProps, propFiles } from './props';
 import { vlanById, vlanOfDoor, vlanOfSocket, canPass } from '../data/vlans';
 import { save, store, lessonDone, payOnce } from './save';
 import { input, setInputBlocked } from './input';
@@ -22,25 +27,6 @@ const GRAV = 1940,
   RUN = 268,
   JUMP = 700,
   DASH_V = 760;
-interface Enemy {
-  kind: 'e' | 'f' | '1' | '2' | '3';
-  lens?: Phaser.GameObjects.Image;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  vx: number;
-  vy: number;
-  dir: number;
-  awake: boolean;
-  img: Phaser.GameObjects.Image;
-  hp: number;
-  hx: number;
-  hy: number;
-  t: number;
-  state: 'patrol' | 'aim' | 'rush' | 'rest';
-  timer: number;
-}
 interface Thing {
   ch: string;
   tx: number;
@@ -65,7 +51,7 @@ interface Orb {
   life: number;
   img: Phaser.GameObjects.Image;
 }
-interface Boss {
+export interface Boss {
   x: number;
   y: number;
   hp: number;
@@ -82,6 +68,16 @@ interface Boss {
   clink: number;
   dead: boolean;
   baseX: number;
+  /** Counts attacks. Odd turns are special moves. */
+  turn: number;
+  move: Move | null;
+  mt: number;
+  done: number;
+  side: number;
+  aimX: number;
+  strikes: { x: number; t: number }[];
+  /** Short cover after each hit, so timing matters more than button speed. */
+  guard: number;
 }
 
 let sessionMs = 0,
@@ -116,6 +112,11 @@ export class PlayScene extends Phaser.Scene {
   enemies: Enemy[] = [];
   orbs: Orb[] = [];
   explore!: Exploration;
+  machines!: Machines;
+  trial?: TrialRun;
+  kills = 0;
+  echoT = 0;
+  risen = false;
   rays: Ray[] = [];
   rayCd = 0;
   wall = 0;
@@ -179,6 +180,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   preload(): void {
+    const url = (key: string) => import.meta.env.BASE_URL + 'sprites/' + key + '.png';
+    for (const key of [...propFiles(this.fl.mood), 'car', 'press', 'heart', 'flood'])
+      if (!this.textures.exists(key)) this.load.image(key, url(key));
     const boss = this.fl.chapter?.boss;
     if (boss && !this.textures.exists(boss))
       this.load.image(boss, import.meta.env.BASE_URL + 'sprites/' + boss + '.png');
@@ -187,6 +191,12 @@ export class PlayScene extends Phaser.Scene {
       ['beetle', 4],
       ['moth', 4],
       ['medusa', 4],
+      ['ram', 4],
+      ['wasp', 4],
+      ['turret', 4],
+      ['crab', 4],
+      ['clone', 4],
+      ['phantom', 4],
       ['keeper', 1],
       ['keshet', 1],
     ] as const) {
@@ -202,6 +212,10 @@ export class PlayScene extends Phaser.Scene {
     this.ride = undefined;
     this.twinReady = false;
     this.explore = new Exploration(f);
+    this.machines = new Machines(this);
+    this.trial = f.trial ? new TrialRun(this, f.trial) : undefined;
+    this.echoT = 0;
+    this.risen = false;
     this.rays = [];
     this.wall = this.wallGrace = this.wallLock = this.combo = this.comboTime = this.rayCd = 0;
     this.shield = !!save.abilities.aegis;
@@ -214,7 +228,8 @@ export class PlayScene extends Phaser.Scene {
     this.vx = this.vy = 0;
     this.vlan = save.vlan || 1;
     this.cameras.main.setBounds(0, 0, f.w * TILE, f.rows.length * TILE);
-    this.backdrop = scenery(this, f.mood, f.parent ? f.id : undefined);
+    this.backdrop = scenery(this, f.mood, f.parent && !f.trial ? f.id : undefined);
+    plantProps(this, f);
     this.ground = this.jumpCut = false;
     this.face = this.initSpawn === 'below' ? -1 : 1;
     this.coyote = this.buf = this.dashT = this.dashCd = this.inv = this.pingCd = this.pingT = this.pulse = 0;
@@ -343,6 +358,7 @@ export class PlayScene extends Phaser.Scene {
     if (c === '=') return !save.rooms[repairKey(this.fl, tx)];
     if (c === '~') return revealed(this.fl, tx);
     if (c === 'g') return !this.gateOpen;
+    if (c === 'y') return !save.defeated.flood && !save.rooms['visit:f2'];
     if (c >= 'a' && c <= 'd') {
       const v = vlanOfDoor(c);
       return !v || !canPass(this.vlan, v.id);
@@ -551,28 +567,13 @@ export class PlayScene extends Phaser.Scene {
             ease: 'Sine.easeInOut',
           });
           this.things.push({ ch: 'K', tx, ty, img });
-        } else if (c === 'e' || c === 'f' || c === '1' || c === '2' || c === '3') {
-          const img = this.add.image(cx, cy, c === 'e' ? 'beetle0' : c === 'f' ? 'moth0' : 'medusa0').setDepth(3);
-          const lens = Number(c) ? this.add.image(cx, cy, 'orb' + Number(c) * 10).setDepth(4) : undefined;
-          this.enemies.push({
-            kind: c,
-            lens,
-            x: cx - 15,
-            y: cy - 14,
-            w: 30,
-            h: 28,
-            vx: 0,
-            vy: 0,
-            dir: -1,
-            awake: f.mood !== 'gray',
-            img,
-            hp: 1,
-            hx: cx - 15,
-            hy: cy - 14,
-            t: tx,
-            state: 'patrol',
-            timer: 0.65,
-          });
+        } else if (c === 'G') {
+          if (save.abilities[f.trial?.chip ?? '']) continue;
+          const img = this.add.image(cx, cy - 12, 'memory').setDepth(3).setVisible(false).setTint(0xffe58a);
+          this.tweens.add({ targets: img, y: cy - 20, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.easeInOut' });
+          this.things.push({ ch: c, tx, ty, img });
+        } else if (isFoe(c)) {
+          spawnFoe(this, c, cx, (ty + 1) * TILE);
         } else if ('SLNTUX'.includes(c)) {
           const name: Record<string, string> = { S: 'save', L: 'terminal', N: 'keshet', T: 'sign', U: 'U', X: 'X' };
           const beacon = c === 'X' && (f.id === 'f7' || f.id === 'f8');
@@ -647,6 +648,16 @@ export class PlayScene extends Phaser.Scene {
     } else if (this.initSpawn === 'checkpoint' && save.checkpoint.floor === f.id) {
       tx = save.checkpoint.x;
       ty = save.checkpoint.y;
+      // Saves from an older map may point into a gap. Fall back to the entrance of the floor.
+      if (this.at(tx, ty + 1) !== '#' || this.at(tx, ty) === '#') {
+        const door = find('U') ?? find('S');
+        if (door) {
+          tx = door.x + 1;
+          ty = door.y;
+          save.checkpoint = { floor: f.id, x: tx, y: ty };
+          store();
+        }
+      }
     } else {
       const p = find(this.initSpawn === 'above' ? 'U' : this.initSpawn === 'below' ? 'X' : 'S');
       if (p) {
@@ -659,6 +670,7 @@ export class PlayScene extends Phaser.Scene {
     this.lastSafe = { x: this.x, y: this.y };
   }
   gateIsOpen(): boolean {
+    if (this.fl.trial) return true;
     if (this.fl.parent || this.fl.id === 'f8') return this.explore.complete;
     const g = this.fl.gate;
     if (!g) return true;
@@ -675,27 +687,28 @@ export class PlayScene extends Phaser.Scene {
 
   // ---------- boss ----------
   makeBoss(cx: number, cy: number): void {
-    const chapter = this.fl.chapter;
-    if (save.defeated[chapter?.boss ?? 'colorManager']) return;
+    const room = this.fl.boss!;
+    if (save.defeated[room.id]) return;
     const img = this.add
-      .image(cx, cy, chapter?.boss ?? 'keeper')
+      .image(cx, cy, room.id === 'colorManager' ? 'keeper' : room.id)
       .setDepth(4)
       .setDisplaySize(164, 164);
     const glyph = this.add
       .text(cx, cy + 24, '●', { fontFamily: 'Arial', fontSize: '31px', color: '#3ddc84', fontStyle: 'bold' })
       .setOrigin(0.5)
-      .setDepth(5);
-    if (chapter) glyph.setVisible(chapter.num === 7);
+      .setDepth(5)
+      .setVisible(room.shield);
+    const max = bossMax(room);
     this.boss = {
       x: cx,
       y: cy,
-      hp: 9,
-      max: 9,
+      hp: max,
+      max,
       vlan: 10,
       t: 0,
       phase: 0,
       tele: 0,
-      atk: chapter ? (save.settings.calm ? 2.6 : 1.65) : 3.7,
+      atk: save.settings.calm ? 2.6 : 1.65,
       img,
       glyph,
       active: false,
@@ -703,21 +716,34 @@ export class PlayScene extends Phaser.Scene {
       clink: 0,
       dead: false,
       baseX: cx,
+      turn: 0,
+      move: null,
+      mt: 0,
+      done: 0,
+      side: 1,
+      aimX: cx,
+      strikes: [],
+      guard: 0,
     };
   }
   // Each volley is described once so the warning paths and the live projectiles agree.
   volley(b: Boss) {
     const chapter = this.fl.chapter;
-    const pattern = chapter?.num === 7 ? [3, 4, 6][b.phase] : chapter?.num;
-    const speed = (save.settings.calm ? 116 : 163) + b.phase * 14;
+    const room = this.fl.boss!;
+    const pattern = chapter?.num === 7 ? [3, 4, 6][b.phase] : room.pattern;
+    const speed = (save.settings.calm ? 116 : 176) + b.phase * 20;
     const aim = Math.atan2(this.y + 15 - b.y, this.x + 11 - b.x);
     const shots: { x: number; y: number; vx: number; vy: number; id: number }[] = [];
     const add = (x: number, y: number, a: number, k = 1) => {
       const id = [10, 20, 30][(shots.length + b.phase + 1) % 3];
       shots.push({ x, y, vx: Math.cos(a) * speed * k, vy: Math.sin(a) * speed * k, id });
     };
-    const deck = (chapter?.deck ?? 17) * TILE;
-    if (pattern === 3) {
+    const deck = room.deck * TILE;
+    if (pattern === 1) {
+      // The flat flood repeats itself in every direction.
+      const n = 7 + b.phase * 2;
+      for (let i = 0; i < n; i++) add(b.x, b.y, (i * 2 * Math.PI) / n + b.phase * 0.2 + Math.PI / 2, 0.92);
+    } else if (pattern === 3) {
       for (let i = -1 - b.phase; i <= 1 + b.phase; i++) add(b.x + i * 58, b.y, Math.PI / 2, 1.26);
     } else if (pattern === 4) {
       const n = 8 + b.phase * 3;
@@ -739,15 +765,18 @@ export class PlayScene extends Phaser.Scene {
     const b = this.boss;
     if (!b || b.dead) return;
     const ch = this.fl.chapter,
-      colorShield = !ch || ch.num === 7;
-    const deck = (ch?.deck ?? 17) * TILE;
-    if (this.x < (ch ? ch.arena + 2 : 114) * TILE || Math.abs(this.y - deck) > 490) {
+      room = this.fl.boss!,
+      colorShield = room.shield;
+    const deck = room.deck * TILE;
+    if (this.x < (room.arena + (ch ? 2 : 0)) * TILE || Math.abs(this.y - deck) > 490) {
       if (b.active) {
         b.active = false;
         this.bossBar.classList.add('hide');
         setMood(this.fl.mood);
         this.orbs.forEach((o) => o.img.destroy());
         this.orbs = [];
+        b.move = null;
+        b.strikes = [];
       }
       return;
     }
@@ -755,11 +784,11 @@ export class PlayScene extends Phaser.Scene {
       b.active = true;
       this.bossBar.classList.remove('hide');
       setMood('boss');
-      if (ch)
+      if (room.id !== 'colorManager')
         toast(
-          ch.name +
+          room.name +
             ' · ' +
-            (colorShield ? 'התאימו צבע למגן' : ch.num === 6 ? 'עמדו מתחת לענן וירו למעלה' : 'התחמקו מהמתקפה המסומנת'),
+            (colorShield ? 'התאימו צבע למגן' : ch?.num === 6 ? 'עמדו מתחת לענן וירו למעלה' : 'התחמקו מהמתקפה המסומנת'),
           2600,
         );
       else toast('״קשת ציוותה עליי לשמור על הצבעים. מי שלח אותך?״', 3200);
@@ -767,11 +796,13 @@ export class PlayScene extends Phaser.Scene {
     const calm = save.settings.calm,
       v = vlanById(b.vlan);
     b.t += dt;
-    b.atk -= dt;
+    const moving = stepMove(this, b, room, dt);
+    if (!moving) b.atk -= dt;
     b.tele = Math.max(0, b.tele - dt);
     b.flash = Math.max(0, b.flash - dt);
+    b.guard = Math.max(0, b.guard - dt);
     b.clink = Math.max(0, b.clink - dt);
-    const windup = b.atk < 0.72;
+    const windup = !moving && b.atk < 0.72;
     const cx = this.x + 11;
     const side = this.x < b.baseX ? 1 : -1;
     const offset =
@@ -784,20 +815,25 @@ export class PlayScene extends Phaser.Scene {
             : side * (ch?.num === 5 ? 82 : 90);
     const target = Phaser.Math.Clamp(
       cx + offset,
-      ch ? (ch.arena + 3) * TILE : 116 * TILE,
-      ch ? (this.fl.w - 7) * TILE : 144 * TILE,
+      (room.arena + 3) * TILE,
+      (room.end - 1) * TILE,
     );
     const hover = ch?.num === 6 ? 218 : ch?.num === 5 ? 79 : 128;
     const reach = deck - (b.tele > 0 ? 259 : windup ? 206 : hover) + Math.sin(b.t * 2.1) * 20;
-    b.x += Phaser.Math.Clamp((target - b.x) * (ch ? 4 : 2), -230, 230) * dt;
-    b.y += (reach - b.y) * dt * 3.6;
-    if (ch) b.img.rotation = Math.sin(b.t * 2) * 0.08;
+    if (!moving) {
+      b.x += Phaser.Math.Clamp((target - b.x) * (ch ? 4 : 2.6), -250, 250) * dt;
+      b.y += (reach - b.y) * dt * 3.6;
+    }
+    b.img.rotation = room.id === 'flood' ? b.t * 0.7 : ch ? Math.sin(b.t * 2) * 0.08 : 0;
+    if (b.move === 'dash' && b.mt > 0.95) b.img.rotation = -b.side * 0.35;
     if (b.atk <= 0) {
-      b.atk = ((ch ? 2.85 : 3.6) - b.phase * 0.42) * (calm ? 1.4 : 1);
-      for (const shot of this.volley(b)) {
+      b.atk = (1.95 - b.phase * 0.28) * (calm ? 1.5 : 1);
+      if (special(b)) startMove(this, b, room);
+      else for (const shot of this.volley(b)) {
         const img = this.add.image(shot.x, shot.y, 'orb' + shot.id).setDepth(5);
         this.orbs.push({ ...shot, vlan: shot.id, life: 5, img });
       }
+      b.turn++;
       sfx.volley();
     }
     const size = b.flash > 0 ? 180 : 164;
@@ -813,8 +849,11 @@ export class PlayScene extends Phaser.Scene {
     bar.style.width = (100 * b.hp) / b.max + '%';
     bar.style.backgroundColor = v.css;
     const label = this.bossBar.querySelector('span')!;
-    const tip = windup
-      ? 'מטח בדרך!'
+    const moveTip = { slam: 'נחיתה! זוזו וקפצו', dash: 'הסתערות! קפצו או דאש', spiral: 'ספירלה!', strikes: 'ברקים! אל תעצרו', summon: 'קורא לתגבורת' };
+    const tip = b.move
+      ? moveTip[b.move]
+      : windup
+      ? 'מתקפה בדרך!'
       : !colorShield
         ? ch?.num === 6
           ? 'ירי למעלה ↑'
@@ -823,7 +862,7 @@ export class PlayScene extends Phaser.Scene {
           ? 'קפצו ותקפו בפינג'
           : 'עברו לפורט ' + v.id;
     const msg =
-      (ch?.name ?? 'מנהל הצבעים') +
+      room.name +
       ' · ' +
       (b.phase + 1) +
       '/3 · ' +
@@ -848,7 +887,16 @@ export class PlayScene extends Phaser.Scene {
     this.orbs.forEach((o) => o.img.destroy());
     this.orbs = [];
     const chapter = this.fl.chapter;
-    const id = chapter?.boss ?? 'colorManager';
+    const id = this.fl.boss!.id;
+    b.strikes = [];
+    b.move = null;
+    for (const e of this.enemies)
+      if (e.hp && e.wave) {
+        e.hp = 0;
+        this.burst(e.x + 15, e.y + 14, 0xffe0a0, 14);
+        e.img.destroy();
+        e.lens?.destroy();
+      }
     save.defeated[id] = true;
     const c = payOnce('boss.' + id, chapter?.num === 7 ? 120 : 60);
     store();
@@ -868,6 +916,11 @@ export class PlayScene extends Phaser.Scene {
         ][chapter.num - 3],
         5100,
       );
+      return;
+    }
+    if (id === 'flood') {
+      toast('שטף ההד נרגע · המדרגות לקומת הצבעים פתוחות · ' + c + ' ביטים', 3600);
+      say('קשת', 'עכשיו שקט. למטה מחכות הדלתות הצבעוניות, וכל אחת מקשיבה רק לרשת שלה.', 5200);
       return;
     }
     toast('מנהל הצבעים נפל. השער נפתח. +' + c + ' ביטים', 4200);
@@ -898,6 +951,25 @@ export class PlayScene extends Phaser.Scene {
       });
     }
   }
+  quake(power: number, ms: number): void {
+    if (!save.settings.calm) this.cameras.main.shake(ms, power);
+  }
+  bounce(): void {
+    this.vy = input.held('jump') ? -620 : -420;
+    this.airJump = !!save.abilities.wings;
+    this.jumpCut = false;
+    sfx.wings();
+  }
+  /** Strikes everything around the courier. Used by the thorn chip. */
+  nova(): void {
+    this.pulse = 0.38;
+    this.pulseX = this.x + 11;
+    this.pulseY = this.y + 14;
+    sfx.wave();
+    for (const e of [...this.enemies])
+      if (e.hp && Math.hypot(e.x + e.w / 2 - this.pulseX, e.y + e.h / 2 - this.pulseY) < 160)
+        strikeFoe(this, e, this.vlan, 2);
+  }
   hurt(n = 1, from = 0): void {
     if (this.inv > 0 || this.dashT > 0 || this.dead || this.ride) return;
     if (this.shield) {
@@ -923,7 +995,16 @@ export class PlayScene extends Phaser.Scene {
     this.vy = -310;
     this.vx = (from ? from : -this.face) * 240;
     hudRefresh();
-    if (save.hp <= 0) this.faint();
+    if (save.hp <= 0 && save.abilities.phoenix && !this.risen) {
+      this.risen = true;
+      save.hp = 2;
+      this.inv = 2.6;
+      this.nova();
+      this.burst(this.x + 11, this.y + 14, 0xffa93d, 34);
+      toast('♨ עוף החול! קמתם מחדש.', 2200);
+      hudRefresh();
+    } else if (save.hp <= 0) this.faint();
+    else if (save.abilities.thorns) this.nova();
   }
   faint(): void {
     this.dead = true;
@@ -1174,7 +1255,11 @@ export class PlayScene extends Phaser.Scene {
           this.stepHero(sub, i === 0);
           if (this.dead) break;
           this.stepRays(sub);
-          this.stepEnemies(sub);
+          this.machines.step(sub);
+          if (this.dead) break;
+          stepFoes(this, sub);
+          if (this.dead) break;
+          this.trial?.step(sub);
           this.updateBoss(sub);
           this.stepOrbs(sub);
         }
@@ -1208,7 +1293,7 @@ export class PlayScene extends Phaser.Scene {
       warned = false;
       return;
     }
-    if (sessionMs > 10 * 60000 && !(this.boss?.active && !this.boss.dead)) {
+    if (sessionMs > 10 * 60000 && !(this.boss?.active && !this.boss.dead) && !this.trial?.fighting) {
       sessionMs = 0;
       warned = false;
       this.dead = true;
@@ -1361,7 +1446,18 @@ export class PlayScene extends Phaser.Scene {
     } else this.x = nx;
     const ny = this.y + this.vy * dt;
     this.ground = false;
-    if (this.hits(this.x, ny, HW, HH)) {
+    const plank = this.vy >= 0 ? this.machines.under(this.x, HW, this.y + HH, ny + HH) : null;
+    this.machines.riding = null;
+    if (plank && !this.hits(this.x, plank.y - HH, HW, HH)) {
+      if (!wasGround && this.vy > 300) {
+        this.land = 0.115;
+        sfx.land();
+      }
+      this.y = plank.y - HH;
+      this.vy = 0;
+      this.ground = true;
+      this.machines.riding = plank.m;
+    } else if (this.hits(this.x, ny, HW, HH)) {
       this.ground = this.vy >= 0;
       this.y = this.ground ? Math.floor((ny + HH) / TILE) * TILE - HH : Math.ceil(ny / TILE) * TILE;
       if (this.ground && !wasGround && this.vy > 300) {
@@ -1371,10 +1467,10 @@ export class PlayScene extends Phaser.Scene {
       }
       this.vy = 0;
     } else this.y = ny;
-    if (!this.vy && this.hits(this.x, this.y + 0.2, HW, HH)) this.ground = true;
+    if (!this.vy && !this.ground && this.hits(this.x, this.y + 0.2, HW, HH)) this.ground = true;
     if (this.ground) {
       this.airJump = !!save.abilities.wings;
-      this.safeT += dt;
+      this.safeT = this.machines.riding ? 0 : this.safeT + dt;
       if (this.safeT > 0.22 && !this.hazardNear() && this.hits(this.x + 6, this.y + HH, HW - 12, 2))
         this.lastSafe = { x: this.x, y: this.y };
     } else this.safeT = 0;
@@ -1397,6 +1493,14 @@ export class PlayScene extends Phaser.Scene {
       this.strikeDir = this.face;
       sfx.ping();
       this.doPing();
+      if (save.abilities.twinping) this.echoT = 0.21;
+    }
+    if (this.echoT > 0) {
+      this.echoT -= dt;
+      if (this.echoT <= 0) {
+        this.pingT = 0.2;
+        this.doPing(true);
+      }
     }
     if (this.dashT > 0) {
       this.dashT = Math.max(0, this.dashT - dt);
@@ -1471,16 +1575,18 @@ export class PlayScene extends Phaser.Scene {
     ui.querySelector('i')!.style.transform = 'scaleX(' + this.comboTime / (save.abilities.tempo ? 4 : 2.6) + ')';
   }
   shoot(): void {
+    const lean = save.abilities.lance ? (Number(input.held('right')) - Number(input.held('left'))) * 1.02 : 0;
     this.rayCd = save.abilities.focus ? 0.23 : 0.34;
     sfx.shot();
     const x = this.x + 11,
       y = this.y + 8;
-    for (const a of save.abilities.fan ? [-0.3, 0, 0.3] : [0]) {
+    for (const d of save.abilities.fan ? [-0.3, 0, 0.3] : [0]) {
+      const a = d + lean;
       const img = this.add.image(x, y, 'ray').setOrigin(0.5, 0.18).setRotation(a).setDepth(6);
       this.rays.push({ x, y, vx: Math.sin(a) * 760, vy: -Math.cos(a) * 760, img, vlan: this.vlan });
     }
     this.burst(x, y, 0x7affff, 4);
-    this.wake();
+    wakeFoes(this);
   }
   stepRays(dt: number): void {
     this.rays = this.rays.filter((r) => {
@@ -1501,8 +1607,9 @@ export class PlayScene extends Phaser.Scene {
           return end();
         }
       for (const e of this.enemies) {
-        if (!e.hp || Math.abs(x - e.x - 15) > 21 || Math.abs(y - e.y - 14) > 20) continue;
-        this.strikeEnemy(e, r.vlan);
+        if (!e.hp || Math.abs(x - e.x - e.w / 2) > e.w / 2 + 7 || Math.abs(y - e.y - e.h / 2) > e.h / 2 + 7) continue;
+        if (e.kind === 'n' && (e.state === 'patrol' || e.state === 'chase')) continue;
+        strikeFoe(this, e, r.vlan, 1, 'ray');
         return end();
       }
       const b = this.boss;
@@ -1514,40 +1621,11 @@ export class PlayScene extends Phaser.Scene {
       return true;
     });
   }
-  wake(): void {
-    for (const e of this.enemies)
-      if (e.hp && !e.awake && Math.abs(e.x - this.x) < 480) {
-        e.awake = true;
-        e.timer = 0.5;
-        this.burst(e.x + 15, e.y, 0x97efff, 6);
-      }
-  }
-  strikeEnemy(e: Enemy, vlan: number): void {
-    if (!e.lens || vlan === Number(e.kind) * 10) this.defeat(e);
-    else {
-      this.burst(e.x + 15, e.y + 14, 0xa6cfff, 4);
-      if (!save.seenTips.lens) {
-        save.seenTips.lens = true;
-        toast('מדוזת האור מוגנת. התאימו את ה־VLAN שלה כדי לנתק אותה.');
-      }
-    }
-  }
-  defeat(e: Enemy): void {
-    this.chain();
-    e.hp = 0;
-    e.img.destroy();
-    e.lens?.destroy();
-    sfx.hit();
-    this.charge(save.abilities.capacitor ? 3 : 2);
-    this.burst(e.x + 15, e.y + 14, e.kind === 'e' ? 0xff9461 : 0xd590ff, 16);
-    const coin = this.add.image(e.x + 15, e.y + 14, 'coin').setDepth(3);
-    this.things.push({ ch: 'o', tx: -1, ty: -1, img: coin });
-  }
-  doPing(): void {
+  doPing(echo = false): void {
     reveal(this.fl, (this.x + 11) / TILE, (this.y + 15) / TILE);
     const x = this.x + 11,
       y = this.y + 14,
-      full = this.energy === 3,
+      full = !echo && this.energy === 3,
       surge = full || this.dashT > 0;
     if (surge) {
       this.pulse = 0.38;
@@ -1565,33 +1643,44 @@ export class PlayScene extends Phaser.Scene {
         return false;
       return this.clearPath(x, y, px, py);
     };
-    for (const e of this.enemies) if (e.hp && reaches(e.x + 15, e.y + 14, 14)) this.strikeEnemy(e, this.vlan);
-    this.wake();
+    for (const e of [...this.enemies])
+      if (e.hp && reaches(e.x + e.w / 2, e.y + e.h / 2, e.w / 2)) strikeFoe(this, e, this.vlan, full ? 3 : 1);
+    wakeFoes(this);
     for (const o of this.orbs)
       if (o.life > 0 && reaches(o.x, o.y, 8)) {
         o.life = 0;
         this.burst(o.x, o.y, vlanById(o.vlan).color, 7);
         this.charge(1);
+        if (save.abilities.mirror) {
+          const a = Math.atan2(-o.vy, -o.vx);
+          const img = this.add.image(o.x, o.y, 'ray').setOrigin(0.5, 0.18).setRotation(a + Math.PI / 2).setDepth(6);
+          this.rays.push({ x: o.x, y: o.y, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, img, vlan: o.vlan === 1 ? this.vlan : o.vlan });
+        }
       }
     const b = this.boss;
     if (!b?.active || b.dead || b.tele > 0 || !reaches(b.x, b.y + 20, 46)) return;
     this.damageBoss(b, this.vlan, full);
   }
   damageBoss(b: Boss, vlan: number, full: boolean): void {
-    const shielded = !this.fl.chapter || this.fl.id === 'f7';
+    const shielded = this.fl.boss!.shield,
+      part = b.max / 3,
+      floor = b.max - part * (b.phase + 1);
     if (!shielded || vlan === b.vlan) {
+      if (b.guard > 0 && !full) return;
+      b.guard = 0.42;
       this.chain();
-      b.hp = Math.max(6 - b.phase * 3, b.hp - (full ? 2 : 1));
+      b.hp = Math.max(floor, b.hp - (full ? 2 : 1));
       b.flash = 0.14;
       sfx.hit();
       this.burst(b.x, b.y + 20, vlanById(b.vlan).color, 14);
       if (!b.hp) this.killBoss();
-      else if (b.hp === 6 - b.phase * 3) {
+      else if (b.hp === floor) {
         b.phase++;
         b.vlan = [10, 20, 30][b.phase];
         b.tele = 1.45;
         // Fire a telegraphed pattern during the shield change, even if a charged hero clears phases quickly.
-        b.atk = this.fl.chapter ? (save.settings.calm ? 1.9 : 1.12) : 3.4;
+        b.atk = save.settings.calm ? 1.9 : 1.12;
+        b.move = null;
         sfx.paint();
         this.orbs.forEach((o) => o.img.destroy());
         this.orbs = [];
@@ -1601,119 +1690,6 @@ export class PlayScene extends Phaser.Scene {
       b.clink = 2;
       sfx.nope();
       toast('התאימו את הפנס למגן בעזרת פורט ' + b.vlan);
-    }
-  }
-  stepMedusa(e: Enemy, dx: number, dy: number): void {
-    const id = Number(e.kind) * 10;
-    e.y = e.hy + 14 * Math.sin(e.t * 2);
-    const x = e.x + 15,
-      y = e.y + 14;
-    e.img
-      .setTexture('medusa' + (Math.floor(e.t * 6) % 4))
-      .setDisplaySize(66, 66)
-      .setPosition(x, y);
-    e.lens!.setPosition(x, y - 5);
-    if (e.state === 'aim' && e.timer <= 0) {
-      const img = this.add.image(x, y, 'orb' + id).setDepth(5);
-      this.orbs.push({ img, x, y, vx: e.vx, vy: e.vy, life: 3, vlan: id });
-      e.state = 'rest';
-      e.timer = save.settings.calm ? 3 : 1.85;
-      sfx.volley();
-    } else if (e.timer <= 0 && Math.hypot(dx, dy) < 275) {
-      const angle = Math.atan2(dy, dx);
-      e.vx = Math.cos(angle) * 185;
-      e.vy = Math.sin(angle) * 185;
-      e.state = 'aim';
-      e.timer = 0.88;
-      sfx.alert();
-    }
-  }
-  stepEnemies(dt: number): void {
-    for (const e of this.enemies) {
-      if (!e.hp || Math.abs(e.x - this.x) > 680) continue;
-      const dx = this.x - e.x - 4,
-        dy = this.y - e.y;
-      if (e.lens) {
-        e.t += dt;
-        e.timer -= dt;
-        this.stepMedusa(e, dx, dy);
-        continue;
-      }
-      const flying = e.kind === 'f',
-        near = Math.abs(dx) < (flying ? 295 : 205) && Math.abs(dy) < (flying ? 200 : 55);
-      const speed = save.settings.calm ? 0.76 : 1;
-      e.t += dt;
-      e.timer -= dt;
-      if (e.awake) {
-        if (e.state === 'patrol' && near && e.timer <= 0) {
-          e.state = 'aim';
-          e.timer = (flying ? 0.64 : 0.46) / speed;
-          e.dir = Math.sign(dx) || 1;
-          sfx.alert();
-          const angle = Math.atan2(dy, dx);
-          e.vx = flying ? Math.cos(angle) * 315 : e.dir * 320;
-          e.vy = flying ? Math.sin(angle) * 315 : 0;
-        } else if (e.state === 'aim' && e.timer <= 0) {
-          e.state = 'rush';
-          e.timer = (flying ? 0.78 : 0.52) / speed;
-          this.burst(e.x + 15, e.y + 14, 0xff6e89, 6);
-        } else if (e.state === 'rush' && e.timer <= 0) {
-          e.state = 'rest';
-          e.timer = 0.84;
-        } else if (e.state === 'rest' && e.timer <= 0) {
-          e.state = 'patrol';
-          e.timer = 0.65;
-        }
-        let vx = 0,
-          vy = 0;
-        if (e.state === 'rush') {
-          vx = e.vx;
-          vy = e.vy;
-        }
-        if (e.state === 'patrol') {
-          if (flying) {
-            vx = Phaser.Math.Clamp((e.hx + 65 * Math.sin(e.t) - e.x) * 2, -96, 96);
-            vy = Phaser.Math.Clamp((e.hy + 24 * Math.sin(e.t * 2) - e.y) * 2, -97, 97);
-          } else {
-            if (Math.abs(e.x - e.hx) > 85) e.dir = Math.sign(e.hx - e.x);
-            vx = e.dir * 43;
-          }
-        }
-        const nx = e.x + vx * dt * speed,
-          ny = e.y + vy * dt * speed;
-        const lip = !flying && !this.hits(nx + (vx < 0 ? 0 : e.w - 2), e.y + e.h, 2, 6);
-        if (vx && (lip || this.hits(nx, e.y, e.w, e.h))) {
-          e.dir *= -1;
-          if (e.state === 'rush') e.timer = 0;
-        } else e.x = nx;
-        if (!this.hits(e.x, ny, e.w, e.h)) e.y = ny;
-        else if (e.state === 'rush') e.timer = 0;
-      }
-      const frame = e.awake ? Math.floor(e.t * (flying ? 13 : 9)) % 4 : 0;
-      const aim = e.state === 'aim';
-      e.img
-        .setTexture((flying ? 'moth' : 'beetle') + frame)
-        .setPosition(e.x + 15, e.y + 14 + (flying ? Math.sin(e.t * 4) * 3 : 1))
-        .setDisplaySize(flying ? 56 : 48, aim ? 39 : flying ? 54 : 45)
-        .setFlipX(e.dir < 0)
-        .setAlpha(e.awake ? 1 : 0.66)
-        .setRotation(flying && e.state === 'rush' ? e.vy * e.dir * 0.001 : 0);
-      if (aim) e.img.setTint(0xff9a99);
-      else e.img.clearTint();
-      if (this.x < e.x + e.w && this.x + HW > e.x && this.y < e.y + e.h && this.y + HH > e.y) {
-        if (this.dashT > 0) {
-          if (save.abilities.flare) {
-            this.defeat(e);
-            this.dashCd = 0;
-          }
-        } else if (this.vy > 65 && this.y + HH - e.y < 14) {
-          this.defeat(e);
-          this.vy = input.held('jump') ? -620 : -420;
-          this.airJump = !!save.abilities.wings;
-          this.jumpCut = false;
-          sfx.wings();
-        } else this.hurt(1, dx > 0 ? 1 : -1);
-      }
     }
   }
   stepOrbs(dt: number): void {
@@ -1727,7 +1703,7 @@ export class PlayScene extends Phaser.Scene {
           o.img.destroy();
           continue;
         }
-        if (o.vlan === this.vlan) {
+        if (o.vlan === this.vlan && o.vlan !== 1) {
           this.charge(1);
           o.life = 0;
           sfx.bit();
@@ -1766,6 +1742,27 @@ export class PlayScene extends Phaser.Scene {
         }
         continue;
       }
+      if (t.ch === 'G') {
+        if (d < 40) {
+          t.got = true;
+          img.destroy();
+          takeChip(this);
+          this.burst(px, py, 0xffe07a, 30);
+          hudRefresh();
+        }
+        continue;
+      }
+      if (t.ch === 'V') {
+        if (d < 34) {
+          t.got = true;
+          img.destroy();
+          save.hp = Math.min(save.maxHp, save.hp + 1);
+          this.burst(px, py, 0xff7fa5, 14);
+          sfx.card();
+          hudRefresh();
+        } else if (d < 150) img.setPosition(px + (cx - px) * 0.1, py + (cy - py) * 0.1);
+        continue;
+      }
       if (t.ch === 'o' && d < (save.abilities.magnet ? 136 : 68) && this.clearPath(cx, cy, px, py)) {
         this.tweens.killTweensOf(img);
         img.x += (cx - px) * 0.19;
@@ -1797,7 +1794,7 @@ export class PlayScene extends Phaser.Scene {
         sfx.card();
         toast(description, 5000);
         this.burst(px, py, 0xffd23d, 16);
-      } else if (t.ch !== 'o' && t.ch !== 'K' && d < 46 && Math.abs(py - cy) < 50 && d < nd) {
+      } else if (!'oKVG'.includes(t.ch) && d < 46 && Math.abs(py - cy) < 50 && d < nd) {
         near = t;
         nd = d;
       }
@@ -1879,33 +1876,17 @@ export class PlayScene extends Phaser.Scene {
               .lineBetween(x + 4, u, x + 16, u - 7)
               .lineBetween(x + 16, u - 7, x + 28, u);
           }
-        } else if (c === 'g' && !this.gateOpen) {
+        } else if ((c === 'g' && !this.gateOpen) || (c === 'y' && this.isSolid(tx, ty))) {
           g.fillStyle(0xffffff, 0.12).fillRect(x, y, TILE, TILE);
           g.fillStyle(0xff5d6c, 0.7 + 0.2 * Math.sin(t * 4 + ty)).fillRect(x + 11, y, 10, TILE);
         }
       }
-    for (const e of this.enemies) {
-      if (!e.hp || Math.abs(e.x - this.x) > 600) continue;
-      const x = e.x + 15,
-        y = e.y + 14;
-      if (e.lens) g.lineStyle(2, vlanById(Number(e.kind) * 10).color, 0.7).strokeCircle(x, y, 35 + Math.sin(t * 4) * 2);
-      if (!e.awake) {
-        for (let i = 0; i < 3; i++)
-          g.fillStyle(0xcfeaff, 0.55).fillCircle(x + 7 + i * 5, y - 22 - i * 3 + Math.sin(t * 3), 2 - i * 0.4);
-      } else if (e.state === 'aim') {
-        g.lineStyle(2.4, 0xff6478, 0.9).strokeCircle(x, y, 22 + e.timer * 20);
-        for (let i = 1; i < 10; i++)
-          g.fillStyle(0xffb287, 1 - i * 0.078).fillCircle(x + e.vx * i * 0.045, y + e.vy * i * 0.045, 2);
-        g.fillStyle(0xffce79)
-          .fillRect(x - 2, y - 43, 4, 10)
-          .fillCircle(x, y - 28, 2.4);
-      } else if (e.state === 'rush') {
-        g.fillStyle(0xff4477, 0.5).fillTriangle(x - 7, y - 10, x + 7, y + 10, x - e.vx * 0.21, y - e.vy * 0.21);
-      }
-    }
+    this.machines.draw(g);
+    drawFoes(this, g, t);
     const b = this.boss;
     if (b && !b.dead) {
-      const col = this.fl.chapter && this.fl.id !== 'f7' ? this.fl.accent : vlanById(b.vlan).color;
+      drawMove(this, g, b, this.fl.boss!);
+      const col = !this.fl.boss!.shield ? this.fl.accent : vlanById(b.vlan).color;
       g.lineStyle(3, col, 0.51).strokeCircle(b.x, b.y, 88 + Math.sin(t * 3) * 4);
       for (let i = 0; i < 6; i++) {
         const a = t + (i * Math.PI) / 3;
@@ -1914,9 +1895,9 @@ export class PlayScene extends Phaser.Scene {
           .arc(b.x, b.y, 96, a, a + 0.53)
           .strokePath();
       }
-      if (b.atk <= 0.72) {
+      if (b.active && !b.move && b.atk <= 0.72) {
         g.lineStyle(4, 0xff8059, 0.9).strokeCircle(b.x, b.y, 25 + b.atk * 120);
-        for (const shot of this.volley(b)) {
+        for (const shot of special(b) ? [] : this.volley(b)) {
           const { x, y, vx, vy } = shot;
           g.fillStyle(0xffbd71, 0.86).fillCircle(x, y, 5);
           g.lineStyle(2, 0xff986c, 0.75).lineBetween(x, y, x + vx * 1.4, y + vy * 1.4);

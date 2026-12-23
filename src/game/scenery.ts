@@ -258,17 +258,19 @@ export function scenery(s: Phaser.Scene, mood: string, room?: string) {
       else if (!landscape(t.getContext(), mood, i)) draw(t.getContext(), mood);
       t.refresh();
     }
-    return [0, 1].map((n) =>
+    return [0, 1, 2].map((n) =>
       s.add
         .image(n * W, 0, key)
         .setOrigin(0)
+        // Every second copy is mirrored, so neighbouring edges always match.
+        .setFlipX(n === 1)
         .setScrollFactor(0)
         .setDepth(-30 + i),
     );
   });
   return (x: number, y: number) => {
     layers.forEach((pair, i) => {
-      const offset = (x * (i ? 0.48 : 0.14)) % W;
+      const offset = (x * (i ? 0.48 : 0.14)) % (W * 2);
       pair.forEach((img, n) =>
         img.setPosition(
           Math.round(n * W - offset),

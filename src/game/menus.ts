@@ -5,6 +5,8 @@ import { sfx, stopMusic, resumeMusic } from '../sfx';
 import { repairKey, revealed } from './campaign';
 import { lightKey, passageOpen, shardCount, letters, letterCount } from './exploration';
 import { upgrades } from './workshop';
+import { CHIPS, chipCount, trialDone } from './trial';
+import { ALBUM, foeSprite } from './foes';
 import { FLOORS, PASSAGES, MEMORIES, TILE, FLOOR_ORDER, type Floor } from '../data/floors';
 import { vlanOfDoor, vlanOfSocket } from '../data/vlans';
 import { LESSONS, LESSON_ORDER } from '../learn/content';
@@ -134,6 +136,9 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
     L.append(el('div', d ? 'ldone' : '', 'שיעור ' + l.num + ': ' + l.title + (d ? ' · הושלם' : ' · בטרמינל')));
   });
   const powers = [
+    ...Object.entries(CHIPS)
+      .filter(([k]) => save.abilities[k])
+      .map(([, c]) => c.icon + ' ' + c.title + ' · ' + c.detail),
     ...upgrades.filter((u) => save.abilities[u.id]).map((u) => u.icon + ' ' + u.title),
     save.abilities.twin && 'דאש תאום · זינוק נוסף מיד אחרי הדאש',
     save.abilities.capacitor && 'קבל לילה · טעינה מלאה בניתוק',
@@ -147,9 +152,10 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
     save.abilities.bloom && '❀ פריחת אור · ריפוי בפינג טעון',
   ].filter(Boolean);
   if (powers.length) L.append(el('b', '', 'כוחות הפנס'), ...powers.map((t) => el('div', 'ldone', String(t))));
-  L.append(el('div', '', 'שיא קומבו ×' + (save.best.combo ?? 0) + ' · רסיסי זיכרון ' + shardCount() + '/3'));
+  L.append(el('div', '', 'שיא קומבו ×' + (save.best.combo ?? 0) + ' · רסיסי זיכרון ' + shardCount() + '/3 · שבבים ' + chipCount() + '/5'));
   b.append(L);
   b.append(btn('יומן החקירה', () => openJournal(() => openPause(back, fl, travel))));
+  b.append(btn('אלבום התקלות', () => openAlbum(() => openPause(back, fl, travel))));
   b.append(
     btn('מפה (M)', () => {
       closeScreen();
@@ -252,6 +258,8 @@ export function openHelp(back: () => void): void {
     'חפשו את הדוכן עם הגגון המפוספס. לחצו E כדי להוציא ביטים על כוחות קבועים.',
     'החזיקו J לפינג חוזר. עם שלושה ניצוצות בפנס, הפינג הבא ישחרר גל אור מסביבכם.',
     'K או Shift לדאש. אפשר לחמוק דרך תקלות וכדורי אנרגיה, או לנתר מראש של תקלה.',
+    'קרנף משוריין נתקע בקיר ונחשף. התאום המרושע נחשף בפינג קרוב. כשסרטן נוחת, היו באוויר.',
+    'כל ניתוק שישי מפיל לב אם נפגעתם. מוצאים שבבים לפנס בחדרי הניסיון. הסברים על כל תקלה נמצאים באלבום.',
     'אספו ביטים ונתקו תקלות לטעינת הפנס. חפשו קלפים במעברים הגבוהים כדי לפתוח כוחות קבועים.',
     'E: שימוש (שקע שמירה, טרמינל, שער, פורט צבע). M: מפה. Esc: תפריט.',
     'הדמות נושאת צבע VLAN. דלת נפתחת רק לצבע שלה. כדי לצבוע את עצמכם צריך ללמוד את השיעור בטרמינל.',
@@ -271,6 +279,7 @@ function openJournal(back: () => void) {
     f2: 'בין הדלת הירוקה לתכלת מסתתר כוכב מעל שלושה ביטים.',
   };
   for (const [parent, id] of Object.entries(PASSAGES)) {
+    if (!MEMORIES[id]) continue;
     const found = save.rooms['memory:' + id],
       unlocked = save.rooms['passage:' + parent];
     const section = el('div', 'lessons');
@@ -283,6 +292,34 @@ function openJournal(back: () => void) {
       el('div', '', found ? MEMORIES[id] : unlocked ? FLOORS[id].sub : hints[parent]),
     );
     b.append(section);
+  }
+  b.append(
+    el('h2', '', 'חדרי הניסיון · ' + chipCount() + '/5'),
+    el('p', 'tag', 'בכל פרק מ־3 עד 7 מסתתר כוכב ליד שקע השמירה של האגף השני. מאחוריו חדר גלים, ובסופו שבב לפנס.'),
+  );
+  for (const [parent, id] of Object.entries(PASSAGES)) {
+    const chip = CHIPS[FLOORS[id].trial?.chip ?? ''];
+    if (!FLOORS[id].trial) continue;
+    const known = save.rooms['passage:' + parent],
+      done = trialDone(id);
+    const row = el('div', 'lessons');
+    row.append(
+      el('b', done ? 'ldone' : '', FLOORS[parent].title + ' · ' + (known ? FLOORS[id].title : '???') + (done ? ' ✓' : '')),
+      el(
+        'div',
+        '',
+        !chip
+          ? known
+            ? 'שיא: גל ' + (save.best.abyss ?? 0) + '. ' + FLOORS[id].sub
+            : 'הדליקו כוכב בחדר ה־VLAN הנסתר.'
+          : done
+            ? chip.icon + ' ' + chip.title + ' · ' + chip.detail
+            : known
+              ? FLOORS[id].sub
+              : 'עוד לא מצאתם את הכניסה.',
+      ),
+    );
+    b.append(row);
   }
   b.append(
     el('h2', '', 'המכתבים של קשת · ' + letterCount() + '/5'),
@@ -298,6 +335,29 @@ function openJournal(back: () => void) {
     b.append(row);
   }
   b.append(btn('חזרה', back, 'mbtn big'));
+}
+/** Every fault the courier has disconnected, with the network idea it stands for. */
+function openAlbum(back: () => void) {
+  const b = open(),
+    found = ALBUM.filter((a) => save.rooms['foe:' + a.kind]).length;
+  b.append(
+    el('h2', '', 'אלבום התקלות · ' + found + '/' + ALBUM.length),
+    el('p', 'tag', 'נתקו תקלה כדי לגלות מה היא מייצגת ברשת אמיתית.'),
+  );
+  const grid = el('div', 'album');
+  for (const a of ALBUM) {
+    const on = !!save.rooms['foe:' + a.kind],
+      card = el('div', 'foe' + (on ? '' : ' off')),
+      img = el('img');
+    img.src = import.meta.env.BASE_URL + 'sprites/' + foeSprite(a.kind) + '.png';
+    img.alt = '';
+    const text = el('div');
+    text.append(el('b', '', on ? a.name : '???'), el('p', '', on ? a.idea : 'עוד לא נותקה.'));
+    if (on) text.append(el('small', '', a.tip));
+    card.append(img, text);
+    grid.append(card);
+  }
+  b.append(grid, btn('חזרה', back, 'mbtn big'));
 }
 export function openCredits(back: () => void): void {
   const b = open();
@@ -382,11 +442,21 @@ export function openMap(fl: Floor, px: number, py: number, gateOpen: boolean, ba
       else if (ch === 'R' && !save.rooms['memory:' + fl.id]) c.fillStyle = '#ffccff';
       else if (ch === '^') c.fillStyle = '#ff5d6c';
       else if (ch === 'g' && !gateOpen) c.fillStyle = '#ff5d6c';
+      else if (ch === 'y' && !save.defeated.flood) c.fillStyle = '#ff5d6c';
+      else if (ch === 'G' && !save.abilities[fl.trial?.chip ?? '']) c.fillStyle = '#ffe58a';
       else if (ch === 'K' && !save.cards.includes(fl.id + ':K:' + tx)) c.fillStyle = '#ffd23d';
       else if (ch === 'X' || ch === 'U') c.fillStyle = '#ffffff';
       else continue;
       c.fillRect(tx * s, ty * s, s, s);
     }
+  for (const m of fl.machines ?? []) {
+    if (!save.rooms[fl.id + ':' + Math.floor((m.kind === 'car' ? m.a[0] : m.x) / 6)]) continue;
+    c.fillStyle = m.kind === 'beam' ? '#ffffff88' : m.kind === 'press' ? '#ff9f5a' : '#86eaff';
+    if (m.kind === 'car') c.fillRect(m.a[0] * s, m.a[1] * s, m.w * s, s / 2);
+    else if (m.kind === 'blink') c.fillRect(m.x * s, m.y * s, m.w * s, s / 2);
+    else if (m.kind === 'press') c.fillRect(m.x * s, m.top * s, 3 * s, s);
+    else c.fillRect((m.x + 0.4) * s, m.top * s, s * 0.3, (m.bottom - m.top) * s);
+  }
   c.fillStyle = '#ff2d55';
   c.beginPath();
   c.arc((px / TILE) * s, (py / TILE) * s, s * 1.6, 0, 7);
@@ -443,7 +513,9 @@ export function openEnding(bonus: boolean, travel: (id: string) => void) {
         save.cards.length +
         '/8 קלפים · ' +
         shardCount() +
-        '/3 רסיסים · שיא קומבו ×' +
+        '/3 רסיסים · ' +
+        chipCount() +
+        '/5 שבבים · שיא קומבו ×' +
         (save.best.combo ?? 0),
     ),
     el('p', 'small', CREDITS),
