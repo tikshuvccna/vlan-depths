@@ -15,13 +15,14 @@ export const PROPS: Record<string, [string, number][]> = {
   afterglow: [['shroom', 138], ['crystal', 118], ['tree', 150], ['sundial', 128], ['shroom', 100]],
 };
 export const propFiles = (mood: string) => [...new Set((PROPS[mood] ?? []).map(([n]) => 'p-' + n))];
-export function plantProps(s: Phaser.Scene, f: Floor): void {
-  const list = PROPS[f.mood];
-  if (!list) return;
+export function plantProps(s: Phaser.Scene, f: Floor): { x: number; y: number; name: string }[] {
+  const list = PROPS[f.mood],
+    out: { x: number; y: number; name: string }[] = [];
+  if (!list) return out;
   const rand = random(f.w * 13 + f.rows.length),
     H = f.rows.length;
   const busy = (x: number, y: number) => {
-    for (let i = -1; i <= 1; i++) if (!'.o'.includes(f.rows[y]?.[x + i] ?? '#') && !/[ef1-3rvthmn]/.test(f.rows[y][x + i])) return true;
+    for (let i = -1; i <= 1; i++) if (!'.o'.includes(f.rows[y]?.[x + i] ?? '#') && !/[ef1-3rvthmnswiu]/.test(f.rows[y][x + i])) return true;
     return false;
   };
   let n = Math.floor(rand() * list.length);
@@ -43,8 +44,11 @@ export function plantProps(s: Phaser.Scene, f: Floor): void {
         .setFlipX(rand() > 0.5)
         .setTint(deep ? 0x6673a6 : 0xb4bede)
         .setDepth(deep ? -0.6 : -0.3);
+      // The lamp of a prop sits near its top.
+      if (!deep) out.push({ x: (x + 0.5) * TILE, y: y * TILE - size * k * 0.62, name: 'p-' + name });
       n++;
       next = x + 5 + Math.floor(rand() * 5);
     }
   }
+  return out;
 }

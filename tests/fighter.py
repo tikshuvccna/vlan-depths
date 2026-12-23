@@ -35,8 +35,8 @@ BOT="""([limit,delay])=>{
       if(ty<cy-45&&Math.abs(dx)<110&&rnd()<.5) jump=true
       if(s.fl.boss?.shield&&b&&b.vlan!==s.vlan) s.vlan=b.vlan
       if(f&&f.e.lens) s.vlan=+f.e.kind*10
-      plan={dir,jump,dash,shoot:ty<cy-30&&Math.abs(dx)<40||!!gearLance&&ty<cy-20} }
-    want('a',plan.dir<0);want('d',plan.dir>0);want('j',true);want('l',plan.shoot)
+      plan={dir,jump,dash,up:ty<cy-30&&Math.abs(dx)<40||!!gearLance&&ty<cy-20,shoot:ty<cy-30&&Math.abs(dx)<40||!!gearLance&&ty<cy-20||Math.abs(dx)<250&&Math.abs(ty-cy)<30} }
+    want('a',plan.dir<0);want('d',plan.dir>0);want('j',true);want('w',plan.up);want('l',plan.shoot)
     if(plan.jump&&!down[' ']&&(s.ground||s.vy>40)) want(' ',true); else if(s.vy>0) want(' ',false)
     want('k',plan.dash); plan.dash=false
     s.update(performance.now(),1000/60); t+=1/60; think-=1/60

@@ -701,31 +701,31 @@ const TRIALS: Record<string, { title: string; sub: string; chip?: string; waves:
     title: 'מוסך הרכבות',
     sub: 'שלושה גלים. קפצו מעל קרנף דוהר: כשהוא פוגע בקיר, השריון נפתח.',
     chip: 'lance',
-    waves: ['eef', 'ree', 'rvvf'],
+    waves: ['eef', 'swe', 'rvws'],
   },
   t4: {
     title: 'אולם המראות',
     sub: 'שלושה גלים. נתקו את המשכפלים אחד אחד, כל אחד מתפצל לשניים.',
     chip: 'mirror',
-    waves: ['mmf', 'hmv', 'tmmv'],
+    waves: ['mmf', 'hwws', 'tmmv'],
   },
   t5: {
     title: 'קלחת הברזל',
     sub: 'ארבעה גלים. הסרטנים מכים בקרקע. היו באוויר כשהם נוחתים.',
     chip: 'thorns',
-    waves: ['hhe', 'hvm', 'trhe', 'rhhv'],
+    waves: ['hhe', 'iiv', 'trhe', 'ruhv'],
   },
   t6: {
     title: 'חדר ההד הכפול',
     sub: 'ארבעה גלים. התאום המרושע נעלם. פינג קרוב חושף ומהמם אותו.',
     chip: 'twinping',
-    waves: ['nef', 'nnv', 'tnnh', 'nnvvm'],
+    waves: ['nef', 'wwwn', 'tnnh', 'nsvum'],
   },
   t7: {
     title: 'משמר השחר',
     sub: 'חמישה גלים. כל התקלות של המגדל ביחד.',
     chip: 'phoenix',
-    waves: ['ehf', 'rnv', 'tmmh', 'rnhvv', 'rrnnmv'],
+    waves: ['ehf', 'sswv', 'tmmh', 'ruihv', 'rrnsmv'],
   },
   abyss: {
     title: 'התהום האינסופית',
@@ -766,12 +766,55 @@ const top = lobby(),
   colors = f2();
 const deep = [3, 4, 5, 6, 7].map(tower),
   glow = afterglow();
+/**
+ * Hides climbers, bats, false bits and worms in places that fit them: under ceilings, among bits and in long floors.
+ * The choice depends on the map alone, so every player meets the same surprises.
+ */
+function haunt(f: Floor): Floor {
+  const plan: Record<string, [number, string]> = { f1: [5, 'wiw'], f2: [6, 'swi'], f3: [9, 'swui'], f4: [9, 'uswi'], f5: [11, 'siuw'], f6: [11, 'wsui'], f7: [13, 'suwi'], f8: [5, 'wsu'] };
+  const [count, kinds] = plan[f.id] ?? [0, ''];
+  if (!count) return f;
+  const rows = f.rows.map((r) => r.split('')),
+    H = rows.length,
+    is = (x: number, y: number) => rows[y]?.[x] === '#',
+    free = (x: number, y: number) => rows[y]?.[x] === '.';
+  const quiet: [number, number][] = [],
+    taken: [number, number][] = [];
+  rows.forEach((r, y) => r.forEach((c, x) => 'USLHNPXKTRIGQAB CO!'.includes(c) && c !== ' ' && quiet.push([x, y])));
+  const fits: Record<string, (x: number, y: number) => boolean> = {
+    s: (x, y) => is(x, y - 1) && free(x, y) && [1, 2, 3, 4].every((d) => free(x, y + d)),
+    w: (x, y) => is(x, y - 1) && free(x, y) && [1, 2, 3, 4, 5].every((d) => free(x, y + d)),
+    i: (x, y) => rows[y][x] === 'o' && is(x, y + 1),
+    u: (x, y) => free(x, y) && [-4, -3, -2, -1, 0, 1, 2, 3, 4].every((d) => is(x + d, y + 1) && !is(x + d, y) && is(x + d, y + 2)),
+  };
+  const spots = kinds.split('').map((k) => {
+    const out: [number, number][] = [];
+    for (let x = 14; x < f.w - 6; x++) {
+      if (f.boss && x > f.boss.arena - 5 && x < f.boss.end + 6) continue;
+      for (let y = 3; y < H - 2; y++) if (fits[k](x, y) && !quiet.some(([a, b]) => Math.hypot(a - x, (b - y) * 1.3) < 6)) out.push([x, y]);
+    }
+    return out;
+  });
+  for (let n = 0; n < count; n++) {
+    const k = n % kinds.length,
+      // Spread over the floor from the entrance to the arena.
+      aim = 14 + ((n + 0.5) / count) * ((f.boss?.arena ?? f.w) - 18);
+    const best = spots[k]
+      .filter(([x, y]) => !taken.some(([a, b]) => Math.hypot(a - x, b - y) < 7))
+      .sort((p, q) => Math.abs(p[0] - aim) - Math.abs(q[0] - aim) || ((p[1] * 7 + n * 5) % 11) - ((q[1] * 7 + n * 5) % 11))[0];
+    if (!best) continue;
+    taken.push(best);
+    rows[best[1]][best[0]] = kinds[k];
+  }
+  return { ...f, rows: rows.map((r) => r.join('')) };
+}
+
 export const FLOORS: Record<string, Floor> = {
   lobby: top,
-  f1: gray,
-  f2: colors,
-  ...Object.fromEntries(deep.map((f) => [f.id, f])),
-  f8: glow,
+  f1: haunt(gray),
+  f2: haunt(colors),
+  ...Object.fromEntries(deep.map((f) => [f.id, haunt(f)])),
+  f8: haunt(glow),
   ...Object.fromEntries(deep.map((f) => [PASSAGES[f.id], trialRoom(f, PASSAGES[f.id])])),
   abyss: trialRoom(glow, 'abyss'),
   spire: chamber(top, 'מצפה הכנפיים', 'היכנסו מתחת לקיר התלוי. קפצו לידו ושוב בכל נגיעה בקיר הנגדי.', 0xffd56e),

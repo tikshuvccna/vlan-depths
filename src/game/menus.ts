@@ -1,10 +1,11 @@
 /** DOM screens: title, pause, settings, help, credits, map. */
 import { titleArt } from './scenery';
-import { save, store, reset, exportCode, importCode } from './save';
+import { save, store, reset, exportCode, importCode, lessonOpen, setAdmin, ADMIN_CODE } from './save';
+import { ACTIONS, bind, codeName, codeOf, input, isKey, keyName, keysOf, resetKeys, type Key } from './input';
 import { sfx, stopMusic, resumeMusic } from '../sfx';
 import { repairKey, revealed } from './campaign';
 import { lightKey, passageOpen, shardCount, letters, letterCount } from './exploration';
-import { upgrades } from './workshop';
+import { tierOf, upgrades } from './workshop';
 import { CHIPS, chipCount, trialDone } from './trial';
 import { ALBUM, foeSprite } from './foes';
 import { FLOORS, PASSAGES, MEMORIES, TILE, FLOOR_ORDER, type Floor } from '../data/floors';
@@ -13,6 +14,8 @@ import { LESSONS, LESSON_ORDER } from '../learn/content';
 import { lessonDone } from './save';
 
 let pauseKeys: AbortController | undefined;
+/** Waiting for the player to press a new key. Ends with any screen change. */
+let capture: AbortController | undefined;
 const root = (): HTMLElement => document.getElementById('screen') as HTMLElement;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -31,6 +34,7 @@ const btn = (text: string, fn: () => void, cls = 'mbtn'): HTMLButtonElement => {
 };
 export const CREDITS = 'משחק זה פותח ונבנה על ידי מיכאל תקשוב מאתר מגמת תקשוב.';
 function open(): HTMLElement {
+  capture?.abort();
   const r = root();
   r.textContent = '';
   r.classList.remove('hide');
@@ -40,6 +44,7 @@ function open(): HTMLElement {
 }
 export function closeScreen(): void {
   pauseKeys?.abort();
+  capture?.abort();
   const r = root();
   r.classList.add('hide');
   r.textContent = '';
@@ -106,7 +111,7 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
       'mbtn big',
     ),
   );
-  if (lessonDone('l31') || save.defeated.finale) {
+  if (lessonOpen('l31') || save.defeated.finale) {
     b.append(
       btn('מסילת נסיעה מהירה', () => {
         const box = open();
@@ -115,7 +120,7 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
           el('p', 'small', 'הנסיעה שומרת את נקודת החזרה בכניסה לקומת היעד.'),
         );
         for (const id of FLOOR_ORDER) {
-          if (id !== 'lobby' && !save.rooms['visit:' + id] && !(id === 'f8' && save.defeated.finale)) continue;
+          if (!save.settings.admin && id !== 'lobby' && !save.rooms['visit:' + id] && !(id === 'f8' && save.defeated.finale)) continue;
           box.append(
             btn(FLOORS[id].title + (id === fl.id ? ' · להתחלת הקומה' : ''), () => {
               closeScreen();
@@ -139,7 +144,7 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
     ...Object.entries(CHIPS)
       .filter(([k]) => save.abilities[k])
       .map(([, c]) => c.icon + ' ' + c.title + ' · ' + c.detail),
-    ...upgrades.filter((u) => save.abilities[u.id]).map((u) => u.icon + ' ' + u.title),
+    ...upgrades.filter(tierOf).map((u) => u.icon + ' ' + u.title + (u.tiers.length > 1 ? ' · דרגה ' + tierOf(u) : '')),
     save.abilities.twin && 'דאש תאום · זינוק נוסף מיד אחרי הדאש',
     save.abilities.capacitor && 'קבל לילה · טעינה מלאה בניתוק',
     save.abilities.focus && 'מיקוד · ירי מהיר',
@@ -157,12 +162,10 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
   b.append(btn('יומן החקירה', () => openJournal(() => openPause(back, fl, travel))));
   b.append(btn('אלבום התקלות', () => openAlbum(() => openPause(back, fl, travel))));
   b.append(
-    btn('מפה (M)', () => {
+    btn('מפה (' + keyName('map') + ')', () => {
       closeScreen();
       back();
-      setTimeout(() => {
-        for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { key: 'm' }));
-      }, 30);
+      input.tap('map');
     }),
   );
   b.append(
@@ -234,6 +237,14 @@ export function openSettings(back: () => void): void {
   );
   b.append(
     toggle(
+      'תאורה עשירה',
+      () => save.settings.lights !== false,
+      (v) => (save.settings.lights = v),
+      'משפיע מהכניסה הבאה לקומה. כבו במחשב איטי',
+    ),
+  );
+  b.append(
+    toggle(
       'כפתורי מגע על המסך',
       () => save.settings.touch,
       (v) => {
@@ -243,25 +254,125 @@ export function openSettings(back: () => void): void {
       },
     ),
   );
-  b.append(btn('חזרה', back, 'mbtn big'));
+  b.append(
+    btn('שינוי מקשים', () => openKeys(() => openSettings(back))),
+    btn(save.settings.admin ? 'מצב מנהל · פועל' : 'מצב מנהל', () => openAdmin(() => openSettings(back))),
+    btn('חזרה', back, 'mbtn big'),
+  );
+}
+function openKeys(back: () => void, note = ''): void {
+  const b = open();
+  b.append(
+    el('h2', '', 'שינוי מקשים'),
+    el('p', 'small keynote', note || 'לחצו על מקש כדי להחליף אותו, או על + כדי להוסיף מקש. Esc תמיד פותח את התפריט.'),
+  );
+  const grid = el('div', 'keys');
+  for (const [k, name] of ACTIONS) {
+    const row = el('div', 'krow'),
+      list = keysOf(k);
+    row.append(el('span', '', name));
+    const slot = (text: string, i: number) => {
+      const c = btn(text, () => listen(k, i, name, c, back), 'kbtn');
+      c.dataset.bind = k + i;
+      c.setAttribute('aria-label', name + ' · ' + (list[i] ? text : 'הוספת מקש'));
+      row.append(c);
+    };
+    list.forEach((code, i) => slot(codeName(code), i));
+    if (list.length < 4) slot('+', list.length);
+    grid.append(row);
+  }
+  b.append(
+    grid,
+    btn('איפוס לברירת המחדל', () => {
+      resetKeys();
+      openKeys(back, 'המקשים חזרו לברירת המחדל.');
+    }),
+    btn('חזרה', back, 'mbtn big'),
+  );
+}
+function listen(k: Key, slot: number, name: string, c: HTMLButtonElement, back: () => void) {
+  capture?.abort();
+  document.querySelectorAll('.kbtn.wait').forEach((x) => x.classList.remove('wait'));
+  capture = new AbortController();
+  c.classList.add('wait');
+  root().querySelector('.keynote')!.textContent = 'לחצו עכשיו על המקש החדש עבור: ' + name;
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const code = codeOf(e),
+        top = root().querySelector('.panel')!.scrollTop;
+      const ok = bind(k, slot, code);
+      openKeys(back, ok ? name + ': ' + codeName(code) : 'אי אפשר להשתמש במקש הזה. נסו מקש אחר.');
+      root().querySelector('.panel')!.scrollTop = top;
+    },
+    { capture: true, signal: capture.signal },
+  );
+}
+function openAdmin(back: () => void): void {
+  const b = open();
+  b.append(
+    el('h2', '', 'מצב מנהל'),
+    el('p', 'tag', 'משחק רצוף: כל השערים של השיעורים פתוחים, בלי הקלדת פקודות, בלי הפסקת חשמל, ועם נסיעה לכל קומה.'),
+  );
+  if (save.settings.admin) {
+    b.append(
+      btn(
+        'כיבוי מצב מנהל',
+        () => {
+          setAdmin(false);
+          back();
+        },
+        'mbtn big',
+      ),
+      btn('חזרה', back),
+    );
+    return;
+  }
+  const code = el('input', 'admincode'),
+    note = el('p', 'small');
+  code.type = 'password';
+  code.placeholder = 'סיסמה';
+  code.setAttribute('aria-label', 'סיסמה');
+  code.autocomplete = 'off';
+  note.setAttribute('role', 'status');
+  const enter = () => {
+    if (code.value.trim() === ADMIN_CODE) {
+      setAdmin(true);
+      sfx.card();
+      openAdmin(back);
+    } else {
+      sfx.nope();
+      note.textContent = 'הסיסמה לא נכונה.';
+      code.value = '';
+      code.focus();
+    }
+  };
+  code.onkeydown = (e) => {
+    if (e.key === 'Enter') enter();
+  };
+  b.append(code, btn('כניסה', enter, 'mbtn big'), note, btn('חזרה', back));
+  code.focus();
 }
 export function openHelp(back: () => void): void {
   const b = open();
   b.append(el('h2', '', 'איך משחקים'));
   const ul = el('ul', 'help');
   [
-    'חיצים או A D: ריצה. רווח: קפיצה (החזיקו לקפיצה גבוהה).',
+    `${keyName('left')} ${keyName('right')}: ריצה. ${keyName('jump')}: קפיצה (החזיקו לקפיצה גבוהה). אפשר לשנות מקשים בהגדרות.`,
     'היצמדו לקיר באוויר כדי להאט את הנפילה. לחצו שוב על קפיצה כדי לזנק ממנו אל הקיר השני.',
-    'לחצו L לירי למעלה גם באוויר. פגעו בכוכבים כדי לחשוף חדרים נסתרים. רמזים מחכים ביומן החקירה.',
+    `${keyName('shoot')}: ירי קדימה. החזיקו ${keyName('up')} וירו כדי לירות למעלה, גם באוויר.`,
+    'פגעו בכוכבים כדי לחשוף חדרים נסתרים. רמזים מחכים ביומן החקירה.',
     'הפעילו פינג תוך כדי דאש כדי לשחרר גל אור מיד, גם כשהפנס ריק.',
     'פגעו באויבים ברצף תוך 2.6 שניות. כל פגיעה שלישית מוסיפה 3 ביטים ומרעננת את הדאש. פגיעה בכם שוברת את הקומבו.',
-    'חפשו את הדוכן עם הגגון המפוספס. לחצו E כדי להוציא ביטים על כוחות קבועים.',
-    'החזיקו J לפינג חוזר. עם שלושה ניצוצות בפנס, הפינג הבא ישחרר גל אור מסביבכם.',
-    'K או Shift לדאש. אפשר לחמוק דרך תקלות וכדורי אנרגיה, או לנתר מראש של תקלה.',
+    'חפשו את הדוכן עם הגגון המפוספס ולחצו שימוש כדי להוציא ביטים על כוחות קבועים.',
+    `החזיקו ${keyName('ping')} לפינג חוזר. עם שלושה ניצוצות בפנס, הפינג הבא ישחרר גל אור מסביבכם.`,
+    `${keyName('dash')}: דאש. אפשר לחמוק דרך תקלות וכדורי אנרגיה, או לנתר מראש של תקלה.`,
     'קרנף משוריין נתקע בקיר ונחשף. התאום המרושע נחשף בפינג קרוב. כשסרטן נוחת, היו באוויר.',
     'כל ניתוק שישי מפיל לב אם נפגעתם. מוצאים שבבים לפנס בחדרי הניסיון. הסברים על כל תקלה נמצאים באלבום.',
     'אספו ביטים ונתקו תקלות לטעינת הפנס. חפשו קלפים במעברים הגבוהים כדי לפתוח כוחות קבועים.',
-    'E: שימוש (שקע שמירה, טרמינל, שער, פורט צבע). M: מפה. Esc: תפריט.',
+    `${keyName('use')}: שימוש (שקע שמירה, טרמינל, שער, פורט צבע). ${keyName('map')}: מפה. Esc: תפריט.`,
     'הדמות נושאת צבע VLAN. דלת נפתחת רק לצבע שלה. כדי לצבוע את עצמכם צריך ללמוד את השיעור בטרמינל.',
     'אחרי שיעור 31 אפשר לנסוע לכל קומה שביקרתם בה דרך תפריט ההשהיה.',
     'כל עוד נותרו שיעורים, אחרי כעשר דקות במגדל החשמל נופל ואתם חוזרים ללובי לשיעור הבא. שום דבר לא אובד.',
@@ -430,7 +541,7 @@ export function openMap(fl: Floor, px: number, py: number, gateOpen: boolean, ba
       else if (ch === 'O') c.fillStyle = '#25ffb4';
       else if (ch === '!') c.fillStyle = '#ffb767';
       else if (ch === 'Z' && !gateOpen) c.fillStyle = '#ff7794';
-      else if (ch === '|' && fl.chapter && !lessonDone(fl.chapter.lesson)) c.fillStyle = '#ffba5d';
+      else if (ch === '|' && fl.chapter && !lessonOpen(fl.chapter.lesson)) c.fillStyle = '#ffba5d';
       else if (ch === '#') c.fillStyle = '#5b6685';
       else if (vlanOfDoor(ch)) c.fillStyle = vlanOfDoor(ch)!.css;
       else if (vlanOfSocket(ch)) c.fillStyle = vlanOfSocket(ch)!.css;
@@ -476,7 +587,7 @@ export function openMap(fl: Floor, px: number, py: number, gateOpen: boolean, ba
     back();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' || e.key === 'm' || e.key === 'M' || e.key === 'צ') {
+    if (e.key === 'Escape' || isKey(e, 'map')) {
       e.stopPropagation();
       done();
     }

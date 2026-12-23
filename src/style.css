@@ -837,7 +837,7 @@ body:has(#bossbar:not(.hide)) #toast {
 }
 @media (orientation: landscape) {
   #btns {
-    grid-template-columns: repeat(5, clamp(49px, 9vw, 82px));
+    grid-template-columns: repeat(6, clamp(46px, 8.4vw, 80px));
   }
 }
 @media (max-height: 540px) {
@@ -1028,4 +1028,55 @@ body:has(#bossbar:not(.hide)) #toast {
 }
 .foe.off {
   opacity: 0.65;
+}
+
+.ware i {
+  color: #ffd98a;
+  font-style: normal;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+.keys {
+  display: grid;
+  gap: 6px;
+}
+.krow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: #131a2e;
+  border-radius: 12px;
+}
+.krow span {
+  margin-inline-end: auto;
+}
+.kbtn {
+  min-width: 44px;
+  padding: 7px 10px;
+  color: #fff;
+  background: #232a55;
+  border: 1px solid #6072ad;
+  border-bottom-width: 3px;
+  border-radius: 8px;
+  font:
+    700 15px Rubik,
+    sans-serif;
+  cursor: pointer;
+}
+.kbtn:hover {
+  border-color: #7ff3ff;
+}
+.kbtn.wait {
+  background: #ffdb86;
+  color: #28173a;
+}
+.admincode {
+  padding: 12px;
+  text-align: center;
+  color: #fff;
+  background: #05080f;
+  border: 1px solid #6072ad;
+  border-radius: 10px;
+  font-size: 20px;
 }

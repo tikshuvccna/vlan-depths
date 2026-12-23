@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import { TILE, type Floor } from '../data/floors';
-import { save, lessonDone, store } from './save';
+import { save, lessonOpen, store } from './save';
 import { toast } from './ui';
 import { sfx } from '../sfx';
 import { vlanById } from '../data/vlans';
@@ -62,7 +62,7 @@ export function drawMechanisms(g: Phaser.GameObjects.Graphics, f: Floor, t: numb
       );
     }
   }
-  const locked = f.chapter && !lessonDone(f.chapter.lesson);
+  const locked = f.chapter && !lessonOpen(f.chapter.lesson);
   for (let j = 2; j < f.rows.length; j++)
     for (let i = from; i <= to; i++) {
       const ch = f.rows[j][i],

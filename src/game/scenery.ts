@@ -262,6 +262,8 @@ export function scenery(s: Phaser.Scene, mood: string, room?: string) {
       s.add
         .image(n * W, 0, key)
         .setOrigin(0)
+        // One extra pixel hides the join while the layer slides by fractions of a pixel.
+        .setDisplaySize(W + 1, H)
         // Every second copy is mirrored, so neighbouring edges always match.
         .setFlipX(n === 1)
         .setScrollFactor(0)
@@ -273,8 +275,8 @@ export function scenery(s: Phaser.Scene, mood: string, room?: string) {
       const offset = (x * (i ? 0.48 : 0.14)) % (W * 2);
       pair.forEach((img, n) =>
         img.setPosition(
-          Math.round(n * W - offset),
-          Math.round(y <= 100 ? (100 - y) * (i ? 0.45 : 0.18) : -Math.min(100, (y - 100) * (i ? 0.065 : 0.028))),
+          n * W - offset,
+          y <= 100 ? (100 - y) * (i ? 0.45 : 0.18) : -Math.min(100, (y - 100) * (i ? 0.065 : 0.028)),
         ),
       );
     });

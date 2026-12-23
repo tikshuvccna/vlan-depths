@@ -42,7 +42,7 @@ export function hint(t: string | null, sx = 0, sy = 0): void {
 }
 let last = '';
 export function hud(floorTitle: string, vlan: number, energy: number, ready: boolean): void {
-  const key = [save.hp, save.maxHp, save.coins, floorTitle, vlan, energy, ready, save.cards.length].join('|');
+  const key = [save.hp, save.maxHp, save.coins, floorTitle, vlan, energy, ready, save.cards.length, save.settings.admin].join('|');
   if (key === last) return;
   last = key;
   $('charge').textContent = '◆'.repeat(energy) + '◇'.repeat(3 - energy);
@@ -65,7 +65,7 @@ export function hud(floorTitle: string, vlan: number, energy: number, ready: boo
   vb.textContent = v.shape + ' VLAN ' + v.id;
   vb.style.setProperty('--c', v.css);
   $('bits').textContent = save.coins + ' ביטים';
-  $('where').textContent = floorTitle;
+  $('where').textContent = floorTitle + (save.settings.admin ? ' · מנהל' : '');
 }
 export const hudRefresh = (): void => {
   last = '';

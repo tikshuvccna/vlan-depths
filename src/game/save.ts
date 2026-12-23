@@ -6,7 +6,7 @@ export interface SaveData {
   cards: string[]; paid: Record<string, boolean>; defeated: Record<string, boolean>;
   checkpoint: { floor: string; x: number; y: number };
   rooms: Record<string, boolean>; best: Record<string, number>;
-  settings: { calm: boolean; music: boolean; sfx: boolean; touch: boolean };
+  settings: { calm: boolean; music: boolean; sfx: boolean; touch: boolean; admin?: boolean; lights?: boolean; keys?: Record<string, string[]> };
   seenTips: Record<string, boolean>; playMs: number;
 }
 const KEY = 'vlan-depths-v1';
@@ -21,13 +21,23 @@ function load(): SaveData {
   return fresh();
 }
 export const store = (): void => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } };
-export function reset(): void { save = fresh(); store(); }
+/** A new game keeps the settings of this device: sound, keys and manager mode. */
+export function reset(): void { save = { ...fresh(), settings: save.settings }; store(); }
 export const lesson = (id: string): LessonState => (save.lessons[id] ??= { quiz: false, medal: 0 });
 export const lessonDone = (id: string): boolean => { const l = save.lessons[id]; return !!l && l.quiz && l.medal > 0; };
+/** Is the content behind this lesson open? Manager mode opens all of it without marking lessons as done. */
+export const lessonOpen = (id: string): boolean => !!save.settings.admin || lessonDone(id);
+/** An easy code for teachers and testers. It is visible in the source, so it is a door handle and not a security lock. */
+export const ADMIN_CODE = '1234';
+export function setAdmin(on: boolean): void {
+  save.settings.admin = on;
+  if (!on && !lessonDone('l30')) delete save.abilities.paint;
+  store();
+}
 /** Pays coins once per key. Returns what was paid (0 when already paid). */
 export function payOnce(key: string, n: number): number { if (save.paid[key]) return 0; save.paid[key] = true; save.coins += n; store(); return n; }
-export const exportCode = (): string => btoa(unescape(encodeURIComponent(JSON.stringify(save))));
+export const exportCode = (): string => btoa(unescape(encodeURIComponent(JSON.stringify({ ...save, settings: { ...save.settings, admin: false } }))));
 export function importCode(code: string): boolean {
-  try { const s = JSON.parse(decodeURIComponent(escape(atob(code.trim())))); if (s && s.v === 1) { save = { ...fresh(), ...s }; store(); return true; } } catch { /* bad code */ }
+  try { const s = JSON.parse(decodeURIComponent(escape(atob(code.trim())))); if (s && s.v === 1) { save = { ...fresh(), ...s, settings: { ...fresh().settings, ...s.settings, admin: false } }; store(); return true; } } catch { /* bad code */ }
   return false;
 }

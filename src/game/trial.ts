@@ -7,7 +7,7 @@ import { say, toast, hudRefresh } from './ui';
 import { spawnFoe, type Kind } from './foes';
 
 export const CHIPS: Record<string, { icon: string; title: string; detail: string }> = {
-  lance: { icon: '➹', title: 'רומח אור', detail: 'החזיקו כיוון בזמן הירי כדי לירות באלכסון.' },
+  lance: { icon: '➹', title: 'רומח אור', detail: 'בירי למעלה, החזיקו גם ימינה או שמאלה כדי לירות באלכסון.' },
   mirror: { icon: '◐', title: 'מראה', detail: 'פינג שפוגע בכדור אנרגיה מחזיר אותו אל התוקף.' },
   thorns: { icon: '✺', title: 'קוצי אור', detail: 'כשפוגעים בכם, גל אור מכה את כל מי שקרוב.' },
   twinping: { icon: '≋', title: 'הד כפול', detail: 'כל פינג חוזר פעם נוספת אחרי רגע.' },
@@ -15,15 +15,19 @@ export const CHIPS: Record<string, { icon: string; title: string; detail: string
 };
 export const chipCount = () => Object.keys(CHIPS).filter((k) => save.abilities[k]).length;
 export const trialDone = (id: string) => !!save.rooms['trial:' + id];
-const FLY = 'fvn123';
+const FLY = 'fvn123w';
 const COST: [Kind, number][] = [
   ['e', 1],
   ['f', 1],
+  ['w', 1],
   ['h', 2],
+  ['s', 2],
   ['m', 2],
+  ['i', 2],
   ['v', 2],
   ['n', 3],
   ['r', 3],
+  ['u', 3],
   ['t', 3],
 ];
 /** The endless room builds each wave from its number alone, so every player meets the same waves. */

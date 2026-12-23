@@ -25,7 +25,7 @@ def pos(keys='', n=1):
     assert not result[3],result
     return result
 
-def walk(x, y, jump=False, attack='jl'):
+def walk(x, y, jump=False, attack='jwl'):
     dx=x-pos()[0]
     keys=('a' if dx<0 else 'd')+attack+(' ' if jump else '')
     n=round(abs(dx)*32*60/268)
@@ -41,7 +41,7 @@ def walk(x, y, jump=False, attack='jl'):
 def jump(x,y):
     try: walk(x,y,True)
     except AssertionError:
-        pos('jl',32)
+        pos('jwl',32)
         walk(x,y,True)
 
 def wall(y):
@@ -153,7 +153,7 @@ def arena(x,y,num):
             if phase: walk(x+4.5+9*phase,y,attack='')
             socket(10+10*phase)
         for _ in range(60):
-            at=pos(' jl' if num!=6 else 'l',47)
+            at=pos(' jwl' if num!=6 else 'wl',47)
             print('battle',num,at)
             if p.evaluate('__vd.boss.dead||__vd.boss.phase')!=phase: break
         assert p.evaluate('__vd.boss.dead||__vd.boss.phase')!=phase
@@ -330,7 +330,7 @@ with sync_playwright() as pw:
         walk(x,y)
         socket(v)
         walk(star,y)
-        pos('l',42)
+        pos('wl',42)
     assert p.evaluate('__vd.gateOpen')
     walk(58.5,10)
     pos('e')

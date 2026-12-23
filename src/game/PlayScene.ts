@@ -9,8 +9,8 @@ import { bossMax, special, startMove, stepMove, drawMove } from './bosses';
 import { TrialRun, takeChip } from './trial';
 import { plantProps, propFiles } from './props';
 import { vlanById, vlanOfDoor, vlanOfSocket, canPass } from '../data/vlans';
-import { save, store, lessonDone, payOnce } from './save';
-import { input, setInputBlocked } from './input';
+import { save, store, lessonDone, lessonOpen, payOnce } from './save';
+import { input, setInputBlocked, keyName } from './input';
 import { sfx, setMood, setDanger } from '../sfx';
 import { toast, say, hint, hud, hudRefresh, showHud } from './ui';
 import { openConsole, consoleOpen } from './console';
@@ -19,6 +19,7 @@ import { LESSONS, LESSON_ORDER } from '../learn/content';
 import { openPause, openMap, openEnding } from './menus';
 import { scenery } from './scenery';
 import { random } from './art';
+import { Atmos } from './atmos';
 import { ensureTextures } from './textures';
 
 const HW = 22,
@@ -41,6 +42,11 @@ interface Ray {
   vy: number;
   vlan: number;
   img: Phaser.GameObjects.Image;
+  /** Seconds left. Forward bolts are short, upward rays fly until they hit. */
+  life: number;
+  bolt: boolean;
+  /** The fault a piercing ray already went through. */
+  past?: Enemy;
 }
 interface Orb {
   x: number;
@@ -95,14 +101,14 @@ const relics: Record<string, [string, string]> = {
   lobby: ['wings', 'כנפי קשת ✦ לחצו שוב על קפיצה באוויר כדי לנתר פעם שנייה.'],
   f1: ['flare', 'שובל שביט ☄ מעכשיו הדאש מנתק תקלות בדרך ומתרענן אחרי פגיעה.'],
   f3: ['capacitor', 'קבל לילה ✦ כל ניתוק ממלא את הפנס.'],
-  f4: ['focus', 'מיקוד ✦ קצב הירי למעלה גדל.'],
+  f4: ['focus', 'מיקוד ✦ קצב הירי גדל.'],
   f5: ['armor', 'מעטפת נחושת ✦ זמן החסינות אחרי פגיעה התארך.'],
   f6: ['reach', 'תהודה ✦ טווח הפינג גדל.'],
   f7: ['sunrise', 'לב השחר ✦ לב קבוע נוסף.'],
   f2: ['bloom', 'פריחת אור ❀ גל פינג טעון מחזיר גם לב אחד.'],
 };
 const SIGNS: Record<string, string> = {
-  lobby: 'חפשו כוכב זהוב מעליכם. עמדו מתחתיו וירו למעלה עם L או עם כפתור הירי.',
+  lobby: 'חפשו כוכב זהוב מעליכם. עמדו מתחתיו וירו למעלה: החזיקו חץ למעלה ולחצו ירי.',
   f1: 'השלט: "אזור Broadcast אחד. כל פינג נשמע בכל הקומה. הטרמינל בקצה."',
 };
 
@@ -117,6 +123,7 @@ export class PlayScene extends Phaser.Scene {
   kills = 0;
   echoT = 0;
   risen = false;
+  chute = false;
   rays: Ray[] = [];
   rayCd = 0;
   wall = 0;
@@ -156,6 +163,9 @@ export class PlayScene extends Phaser.Scene {
   pulseX = 0;
   pulseY = 0;
   strikeDir = 1;
+  atmos!: Atmos;
+  stop = 0;
+  stepped = 0;
   backdrop!: (x: number, y: number) => void;
   glow!: Phaser.GameObjects.Image;
   tilesG!: Phaser.GameObjects.Graphics;
@@ -197,6 +207,10 @@ export class PlayScene extends Phaser.Scene {
       ['crab', 4],
       ['clone', 4],
       ['phantom', 4],
+      ['spider', 4],
+      ['bat', 4],
+      ['mimic', 4],
+      ['worm', 4],
       ['keeper', 1],
       ['keshet', 1],
     ] as const) {
@@ -216,6 +230,7 @@ export class PlayScene extends Phaser.Scene {
     this.trial = f.trial ? new TrialRun(this, f.trial) : undefined;
     this.echoT = 0;
     this.risen = false;
+    this.chute = !!save.abilities.parachute;
     this.rays = [];
     this.wall = this.wallGrace = this.wallLock = this.combo = this.comboTime = this.rayCd = 0;
     this.shield = !!save.abilities.aegis;
@@ -229,12 +244,13 @@ export class PlayScene extends Phaser.Scene {
     this.vlan = save.vlan || 1;
     this.cameras.main.setBounds(0, 0, f.w * TILE, f.rows.length * TILE);
     this.backdrop = scenery(this, f.mood, f.parent && !f.trial ? f.id : undefined);
-    plantProps(this, f);
+    const props = plantProps(this, f);
+    this.stop = 0;
     this.ground = this.jumpCut = false;
     this.face = this.initSpawn === 'below' ? -1 : 1;
     this.coyote = this.buf = this.dashT = this.dashCd = this.inv = this.pingCd = this.pingT = this.pulse = 0;
     this.land = this.kick = this.safeT = this.hitCount = 0;
-    this.energy = this.initSpawn === 'checkpoint' ? 0 : this.energy;
+    this.energy = save.abilities.battery ? 3 : this.initSpawn === 'checkpoint' ? 0 : this.energy;
     for (const key of save.cards) {
       const power = relics[key.split(':')[0]];
       if (power) save.abilities[power[0]] = true;
@@ -267,25 +283,7 @@ export class PlayScene extends Phaser.Scene {
       }
       store();
     }
-    for (let i = 0; i < Math.floor(f.w * 1.6); i++) {
-      const x = Math.random() * f.w * TILE,
-        y = 86 + Math.random() * (f.rows.length * TILE - 100);
-      const m = this.add
-        .image(x, y, 'dot')
-        .setTint(i % 3 === 0 ? 0xffd488 : 0x8fffff)
-        .setAlpha(0.54)
-        .setDepth(-5)
-        .setScale(0.18 + Math.random() * 0.45);
-      this.tweens.add({
-        targets: m,
-        x: x + 36 * Math.sin(i),
-        y: y - 40 - Math.random() * 92,
-        alpha: 0,
-        duration: 1900 + Math.random() * 3400,
-        yoyo: true,
-        repeat: -1,
-      });
-    }
+    this.atmos = new Atmos(this, props);
     this.bossBar = document.getElementById('bossbar') ?? this.makeBossBar();
     this.bossBar.classList.add('hide');
     this.gateOpen = this.gateIsOpen();
@@ -297,7 +295,7 @@ export class PlayScene extends Phaser.Scene {
     if (f.chapter) {
       say(
         'פרק ' + f.chapter.num + ' · ' + f.title,
-        lessonDone(f.chapter.lesson)
+        lessonOpen(f.chapter.lesson)
           ? f.chapter.hint
           : f.chapter.message + ' ליד השער מחכה שיעור ' + (f.chapter.num + 28) + '.',
         6500,
@@ -312,7 +310,7 @@ export class PlayScene extends Phaser.Scene {
           'קשת',
           matchMedia('(pointer: coarse)').matches
             ? 'לכו ימינה אל המדרגות. חפשו קלף זוהר מעליהן.'
-            : 'רוצו ימינה עם החיצים • רווח לקפיצה • E לשימוש • J לפינג • K לדאש • L לירי למעלה',
+            : `${keyName('left')} ${keyName('right')} לריצה • ${keyName('jump')} לקפיצה • ${keyName('use')} לשימוש • ${keyName('ping')} לפינג • ${keyName('dash')} לדאש • ${keyName('shoot')} לירי, עם ${keyName('up')} יורים למעלה`,
           6000,
         ),
       );
@@ -354,7 +352,7 @@ export class PlayScene extends Phaser.Scene {
   isSolid(tx: number, ty: number): boolean {
     const c = this.at(tx, ty);
     if (c === '#') return true;
-    if (c === '|') return !!this.fl.chapter && !lessonDone(this.fl.chapter.lesson);
+    if (c === '|') return !!this.fl.chapter && !lessonOpen(this.fl.chapter.lesson);
     if (c === '=') return !save.rooms[repairKey(this.fl, tx)];
     if (c === '~') return revealed(this.fl, tx);
     if (c === 'g') return !this.gateOpen;
@@ -674,12 +672,12 @@ export class PlayScene extends Phaser.Scene {
     if (this.fl.parent || this.fl.id === 'f8') return this.explore.complete;
     const g = this.fl.gate;
     if (!g) return true;
-    if (g.lesson) return lessonDone(g.lesson);
+    if (g.lesson) return lessonOpen(g.lesson);
     if (g.boss) return !!save.defeated[g.boss];
     return true;
   }
   syncAbilities(): void {
-    if (lessonDone('l30') && !save.abilities.paint) {
+    if (lessonOpen('l30') && !save.abilities.paint) {
       save.abilities.paint = true;
       store();
     }
@@ -929,27 +927,11 @@ export class PlayScene extends Phaser.Scene {
 
   // ---------- helpers ----------
   burst(x: number, y: number, color: number, n = 10): void {
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2,
-        d = (0.4 + Math.random()) * (n < 8 ? 27 : 62);
-      const p = this.add
-        .image(x, y, 'dot')
-        .setTint(i % 4 === 1 ? 0xfff8dc : color)
-        .setDepth(7)
-        .setRotation(a)
-        .setScale(1.3 + Math.random() * 1.8, 0.38)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: p,
-        x: x + Math.cos(a) * d,
-        y: y + Math.sin(a) * d,
-        alpha: 0,
-        scaleX: 0.2,
-        duration: 270 + Math.random() * 235,
-        ease: 'Quad.easeOut',
-        onComplete: () => p.destroy(),
-      });
-    }
+    this.atmos.burst(x, y, color, n);
+  }
+  /** A short freeze that gives a hit its weight. Skipped when a test steps the scene by hand. */
+  freeze(ms: number): void {
+    if (this.game.loop.running) this.stop = Math.max(this.stop, ms / 1000);
   }
   quake(power: number, ms: number): void {
     if (!save.settings.calm) this.cameras.main.shake(ms, power);
@@ -986,6 +968,8 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     save.hp = Math.max(0, save.hp - n);
+    this.freeze(110);
+    this.atmos.flash(this.x + 11, this.y + 14, 0xff8aa0, 1.5);
     this.combo = this.comboTime = this.wallLock = 0;
     this.inv = save.abilities.armor ? 2.15 : 1.5;
     sfx.hurt();
@@ -1076,6 +1060,15 @@ export class PlayScene extends Phaser.Scene {
       toast('הפורט פעיל והמעבר פתוח.');
       return;
     }
+    const fixed = () => {
+      save.rooms[key] = true;
+      store();
+      sfx.door();
+      this.inv = 1.3;
+      this.burst(this.x, this.y, 0x83ffbb);
+      toast('הפורט חזר לפעולה!');
+    };
+    if (save.settings.admin) return fixed();
     this.overlay = true;
     setInputBlocked(true);
     hint(null);
@@ -1087,14 +1080,7 @@ export class PlayScene extends Phaser.Scene {
         { expect: 'shutdown', wrong: ['exit', 'no shutdown'], hint: 'כבו תחילה את הממשק.' },
         { expect: 'no shutdown', wrong: ['shutdown', 'exit'], hint: 'הפעילו אותו מחדש.' },
       ],
-      onDone: () => {
-        save.rooms[key] = true;
-        store();
-        sfx.door();
-        this.inv = 1.3;
-        this.burst(this.x, this.y, 0x83ffbb);
-        toast('הפורט חזר לפעולה!');
-      },
+      onDone: fixed,
       onClose: () => {
         this.overlay = false;
         setInputBlocked(false);
@@ -1103,7 +1089,7 @@ export class PlayScene extends Phaser.Scene {
   }
   travel(id: string): void {
     const floor = FLOORS[id];
-    if (!floor || !(id === 'lobby' || save.rooms['visit:' + id] || (id === 'f8' && save.defeated.finale))) return;
+    if (!floor || !(save.settings.admin || id === 'lobby' || save.rooms['visit:' + id] || (id === 'f8' && save.defeated.finale))) return;
     resetSession();
     const y = floor.rows.findIndex((row) => row.includes('U'));
     save.checkpoint = { floor: id, x: id === 'lobby' ? 5 : 3, y: y < 0 ? 16 : y };
@@ -1187,6 +1173,18 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     const v = vlanById(id);
+    const painted = () => {
+      this.vlan = id;
+      save.vlan = id;
+      store();
+      this.badge.setTexture('badge' + id);
+      this.inv = Math.max(this.inv, 0.8);
+      sfx.paint();
+      hudRefresh();
+      this.burst(this.x + 10, this.y + 14, v.color, 22);
+      toast('צבעתם ב-' + v.shape + ' VLAN ' + id);
+    };
+    if (save.settings.admin) return painted();
     this.overlay = true;
     setInputBlocked(true);
     hint(null);
@@ -1206,17 +1204,7 @@ export class PlayScene extends Phaser.Scene {
           wrong: ['switchport access vlan ' + (id === 10 ? 20 : 10), 'vlan ' + id + ' access'],
         },
       ],
-      onDone: () => {
-        this.vlan = id;
-        save.vlan = id;
-        store();
-        this.badge.setTexture('badge' + id);
-        this.inv = Math.max(this.inv, 0.8);
-        sfx.paint();
-        hudRefresh();
-        this.burst(this.x + 10, this.y + 14, v.color, 22);
-        toast('צבעתם ב-' + v.shape + ' VLAN ' + id);
-      },
+      onDone: painted,
       onClose: () => {
         this.overlay = false;
         setInputBlocked(false);
@@ -1235,6 +1223,7 @@ export class PlayScene extends Phaser.Scene {
           () => {
             this.overlay = false;
             setInputBlocked(false);
+            this.syncAbilities();
             hudRefresh();
           },
           this.fl,
@@ -1248,7 +1237,8 @@ export class PlayScene extends Phaser.Scene {
           setInputBlocked(false);
         });
       }
-      if (!this.overlay) {
+      if (this.stop > 0) this.stop -= dt;
+      else if (!this.overlay) {
         const steps = Math.ceil(dt * 120);
         for (let i = 0; i < steps && !this.dead; i++) {
           const sub = dt / steps;
@@ -1275,6 +1265,7 @@ export class PlayScene extends Phaser.Scene {
     this.pose();
     const cam = this.cameras.main;
     this.backdrop(cam.scrollX, cam.scrollY);
+    this.atmos.step(this.overlay ? 0 : dt, this.time.now / 1000);
     this.drawDynamic();
     hud(this.fl.title, this.vlan, this.energy, this.dashCd <= 0 || this.twinReady);
     this.markVisited();
@@ -1282,8 +1273,9 @@ export class PlayScene extends Phaser.Scene {
   }
   stepTimer(ms: number): void {
     if (this.fl.id === 'lobby' || this.fl.parent === 'lobby') return;
-    sessionMs += ms;
     save.playMs += ms;
+    if (save.settings.admin) return;
+    sessionMs += ms;
     if (!warned && sessionMs > 8 * 60000) {
       warned = true;
       toast('המנורה מהבהבת... עוד כשתי דקות והחשמל יופסק. סיימו מה שאתם עושים.', 5000);
@@ -1358,7 +1350,7 @@ export class PlayScene extends Phaser.Scene {
       if (repeat) this.burst(this.x + 11, this.y + 14, 0xffc05e, 18);
       this.dashT = 0.155;
       this.wallLock = 0;
-      this.dashCd = save.abilities.swift ? 0.34 : 0.53;
+      this.dashCd = save.abilities.swift2 ? 0.24 : save.abilities.swift ? 0.34 : 0.53;
       this.dashDir = this.face;
       this.kick = this.trail = 0;
       this.jumpCut = false;
@@ -1418,7 +1410,7 @@ export class PlayScene extends Phaser.Scene {
           .image(this.x + 11, this.y + HH - 21, this.hero.texture.key)
           .setDisplaySize(80, 80)
           .setFlipX(this.face < 0)
-          .setTint(0x55eaff)
+          .setTint(this.aura() ?? 0x55eaff)
           .setBlendMode(Phaser.BlendModes.ADD)
           .setDepth(4)
           .setAlpha(0.72);
@@ -1451,6 +1443,7 @@ export class PlayScene extends Phaser.Scene {
     if (plank && !this.hits(this.x, plank.y - HH, HW, HH)) {
       if (!wasGround && this.vy > 300) {
         this.land = 0.115;
+        for (const side of [-1, 1, -1, 1]) this.atmos.spark(this.x + 11, this.y + HH - 2, side * (70 + Math.random() * 130), -30 - Math.random() * 40, 0xcfe2ff, 0.34, 1.6);
         sfx.land();
       }
       this.y = plank.y - HH;
@@ -1462,6 +1455,7 @@ export class PlayScene extends Phaser.Scene {
       this.y = this.ground ? Math.floor((ny + HH) / TILE) * TILE - HH : Math.ceil(ny / TILE) * TILE;
       if (this.ground && !wasGround && this.vy > 300) {
         this.land = 0.115;
+        for (const side of [-1, 1, -1, 1]) this.atmos.spark(this.x + 11, this.y + HH - 2, side * (70 + Math.random() * 130), -30 - Math.random() * 40, 0xcfe2ff, 0.34, 1.6);
         this.burst(this.x + 11, this.y + HH, 0xb3dfff, 6);
         sfx.land();
       }
@@ -1479,11 +1473,22 @@ export class PlayScene extends Phaser.Scene {
       feet % TILE > 14 &&
       [4, HW - 4].some((dx) => this.at(Math.floor((this.x + dx) / TILE), Math.floor(feet / TILE)) === '^');
     if (feet > this.fl.rows.length * TILE + 50 || (spike && !this.dashT)) {
-      this.hurt();
+      if (this.chute) {
+        this.chute = false;
+        this.inv = 1.1;
+        toast('המצנח נפתח! הפעם בלי פגיעה.', 1800);
+      } else this.hurt();
       this.x = this.lastSafe.x;
       this.y = this.lastSafe.y;
       this.wallLock = this.wallGrace = this.kick = this.vx = this.vy = this.dashT = 0;
       return;
+    }
+    // Older saves used the up arrow to jump, so say once what changed.
+    if (first && !save.seenTips.aim && (input.pressed('up') || input.pressed('shoot'))) {
+      save.seenTips.aim = true;
+      store();
+      if (document.getElementById('btns')!.classList.contains('hide'))
+        toast(`${keyName('shoot')} יורה קדימה. החזיקו ${keyName('up')} וירו כדי לירות למעלה. קופצים עם ${keyName('jump')}.`, 4600);
     }
     if ((input.held('shoot') || (first && input.pressed('shoot'))) && !this.rayCd) this.shoot();
     if ((input.held('ping') || (first && input.pressed('ping'))) && !this.pingCd) {
@@ -1507,6 +1512,18 @@ export class PlayScene extends Phaser.Scene {
       if (!this.dashT) this.vx = this.dashDir * RUN;
     }
     this.runTime += dt * (Math.abs(this.vx) > 5 ? 15 : 4);
+    // Dust under running feet.
+    if (this.ground && Math.abs(this.vx) > 150 && Math.floor(this.runTime / 4) !== this.stepped) {
+      this.stepped = Math.floor(this.runTime / 4);
+      for (let i = 0; i < 3; i++)
+        this.atmos.spark(this.x + 11, this.y + HH - 2, -this.vx * (0.1 + Math.random() * 0.24), -20 - Math.random() * 60, 0xbfd6ff, 0.3, 1.2, true);
+    }
+  }
+  /** Colour of the lamp and the dash trail, bought in the workshop. */
+  aura(): number | undefined {
+    const a = save.abilities;
+    if (a.aura3) return Phaser.Display.Color.HSVToRGB((this.time.now / 2600) % 1, 0.62, 1).color as number;
+    return a.aura2 ? 0xc48bff : a.aura ? 0xffd05c : undefined;
   }
   pose(): void {
     const moving = Math.abs(this.vx) > 5;
@@ -1526,6 +1543,7 @@ export class PlayScene extends Phaser.Scene {
     this.glow
       .setPosition(x + this.face * 15, y + 10)
       .setScale(this.energy === 3 ? 1.24 : 0.78)
+      .setTint(this.aura() ?? 0xffffff)
       .setAlpha(0.34 + this.energy * 0.08 + Math.sin(this.time.now * 0.006) * 0.04);
   }
   hazardNear(): boolean {
@@ -1575,15 +1593,19 @@ export class PlayScene extends Phaser.Scene {
     ui.querySelector('i')!.style.transform = 'scaleX(' + this.comboTime / (save.abilities.tempo ? 4 : 2.6) + ')';
   }
   shoot(): void {
-    const lean = save.abilities.lance ? (Number(input.held('right')) - Number(input.held('left'))) * 1.02 : 0;
-    this.rayCd = save.abilities.focus ? 0.23 : 0.34;
+    const up = input.held('up'),
+      a = save.abilities,
+      side = Number(input.held('right')) - Number(input.held('left'));
+    const lean = !up ? (this.face * Math.PI) / 2 : a.lance ? side * 1.02 : 0;
+    this.rayCd = (a.focus ? 0.23 : 0.34) * (a.rapid2 ? 0.66 : a.rapid ? 0.82 : 1) * (up ? 1 : 1.2);
+    const life = up ? 9 : (a.range2 ? 520 : a.range ? 380 : 250) / 760;
     sfx.shot();
     const x = this.x + 11,
-      y = this.y + 8;
-    for (const d of save.abilities.fan ? [-0.3, 0, 0.3] : [0]) {
-      const a = d + lean;
-      const img = this.add.image(x, y, 'ray').setOrigin(0.5, 0.18).setRotation(a).setDepth(6);
-      this.rays.push({ x, y, vx: Math.sin(a) * 760, vy: -Math.cos(a) * 760, img, vlan: this.vlan });
+      y = this.y + (up ? 8 : 15);
+    for (const d of a.fan2 ? [-0.5, -0.25, 0, 0.25, 0.5] : a.fan ? [-0.3, 0, 0.3] : [0]) {
+      const r = d + lean;
+      const img = this.add.image(x, y, 'ray').setOrigin(0.5, 0.18).setRotation(r).setDepth(6);
+      this.rays.push({ x, y, vx: Math.sin(r) * 760, vy: -Math.cos(r) * 760, img, vlan: this.vlan, life, bolt: !up });
     }
     this.burst(x, y, 0x7affff, 4);
     wakeFoes(this);
@@ -1598,6 +1620,11 @@ export class PlayScene extends Phaser.Scene {
         this.burst(x, y, 0x73ffff, 5);
         return false;
       };
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.img.destroy();
+        return false;
+      }
       if (this.hits(x - 2, y - 2, 4, 4) || this.explore.strike(x, y, r.vlan)) return end();
       for (const o of this.orbs)
         if (o.life > 0 && Math.hypot(x - o.x, y - o.y) < 15) {
@@ -1607,9 +1634,13 @@ export class PlayScene extends Phaser.Scene {
           return end();
         }
       for (const e of this.enemies) {
-        if (!e.hp || Math.abs(x - e.x - e.w / 2) > e.w / 2 + 7 || Math.abs(y - e.y - e.h / 2) > e.h / 2 + 7) continue;
+        if (!e.hp || e === r.past || Math.abs(x - e.x - e.w / 2) > e.w / 2 + 7 || Math.abs(y - e.y - e.h / 2) > e.h / 2 + 7) continue;
         if (e.kind === 'n' && (e.state === 'patrol' || e.state === 'chase')) continue;
-        strikeFoe(this, e, r.vlan, 1, 'ray');
+        const felt = strikeFoe(this, e, r.vlan, save.abilities.power ? 2 : 1, r.bolt ? 'bolt' : 'ray');
+        if (felt && save.abilities.pierce && !r.past) {
+          r.past = e;
+          continue;
+        }
         return end();
       }
       const b = this.boss;
@@ -1654,7 +1685,7 @@ export class PlayScene extends Phaser.Scene {
         if (save.abilities.mirror) {
           const a = Math.atan2(-o.vy, -o.vx);
           const img = this.add.image(o.x, o.y, 'ray').setOrigin(0.5, 0.18).setRotation(a + Math.PI / 2).setDepth(6);
-          this.rays.push({ x: o.x, y: o.y, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, img, vlan: o.vlan === 1 ? this.vlan : o.vlan });
+          this.rays.push({ x: o.x, y: o.y, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, img, vlan: o.vlan === 1 ? this.vlan : o.vlan, life: 3, bolt: false });
         }
       }
     const b = this.boss;
@@ -1671,6 +1702,8 @@ export class PlayScene extends Phaser.Scene {
       this.chain();
       b.hp = Math.max(floor, b.hp - (full ? 2 : 1));
       b.flash = 0.14;
+      this.freeze(full ? 85 : 48);
+      this.atmos.flash(b.x - Math.sign(b.x - this.x) * 34, b.y + 14, 0xffffff, full ? 2 : 1.4);
       sfx.hit();
       this.burst(b.x, b.y + 20, vlanById(b.vlan).color, 14);
       if (!b.hp) this.killBoss();
@@ -1763,7 +1796,7 @@ export class PlayScene extends Phaser.Scene {
         } else if (d < 150) img.setPosition(px + (cx - px) * 0.1, py + (cy - py) * 0.1);
         continue;
       }
-      if (t.ch === 'o' && d < (save.abilities.magnet ? 136 : 68) && this.clearPath(cx, cy, px, py)) {
+      if (t.ch === 'o' && d < (save.abilities.magnet2 ? 230 : save.abilities.magnet ? 136 : 68) && this.clearPath(cx, cy, px, py)) {
         this.tweens.killTweensOf(img);
         img.x += (cx - px) * 0.19;
         img.y += (cy - py) * 0.19;
@@ -1834,7 +1867,7 @@ export class PlayScene extends Phaser.Scene {
         k = canvas.width / 960,
         im = near.img!;
       hint(
-        (document.getElementById('btns')!.classList.contains('hide') ? 'E' : 'שימוש') + ' · ' + text,
+        (document.getElementById('btns')!.classList.contains('hide') ? keyName('use') : 'שימוש') + ' · ' + text,
         canvas.left + (im.x - cam.scrollX) * k,
         canvas.top + (im.y - cam.scrollY - 40) * k,
       );
@@ -1844,7 +1877,9 @@ export class PlayScene extends Phaser.Scene {
         const canvas = this.game.canvas.getBoundingClientRect(),
           k = canvas.width / 960;
         hint(
-          document.getElementById('btns')!.classList.contains('hide') ? 'L · ירי למעלה' : 'ירי ↑',
+          document.getElementById('btns')!.classList.contains('hide')
+            ? 'ירי למעלה · ' + keyName('up') + ' + ' + keyName('shoot')
+            : 'ירי ↑',
           canvas.left + (star.x - this.cameras.main.scrollX) * k,
           canvas.top + (cy - this.cameras.main.scrollY - 52) * k,
         );
@@ -1932,7 +1967,11 @@ export class PlayScene extends Phaser.Scene {
     }
     const x = this.x + 11,
       y = this.y + 14,
-      col = this.vlan === 1 ? 0x64f6ff : vlanById(this.vlan).color;
+      col = this.aura() ?? (this.vlan === 1 ? 0x64f6ff : vlanById(this.vlan).color);
+    if (input.held('up') && !this.overlay) {
+      const ay = this.y - 20 - 2 * Math.sin(t * 9);
+      pg.fillStyle(0x9ffcff, 0.9).fillTriangle(x - 6, ay, x + 6, ay, x, ay - 9);
+    }
     if (this.vlan !== 1) {
       const v = vlanById(this.vlan);
       const lx = x + this.face * 15,
