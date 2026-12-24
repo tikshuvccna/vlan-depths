@@ -34,6 +34,11 @@ def socket(vlan):
     p.wait_for_selector('#console',state='hidden',timeout=2000)
     assert p.evaluate('__vd.vlan')==vlan
 
+def star():
+    'Jump and swing upward, then land.'
+    sim('wj ',34)
+    return sim('',34)
+
 def jump(frames, height):
     sim('d j',frames)
     pos=sim('j',48-frames)
@@ -96,23 +101,16 @@ with sync_playwright() as pw:
     assert sim('d j',38)[0]>106
     scene('f2',118)
     assert p.evaluate('__vd.isSolid(22,16)')
-    sim('j',30)
-    assert p.evaluate('__vd.boss.hp===21')
-    for phase,vlan in enumerate([10,20,30]):
-        socket(vlan)
-        if phase==0:
-            assert not p.evaluate('__vd.isSolid(22,16)')
-        for i in range(60):
-            pos=sim(' j',46)
-            print('boss',vlan,pos)
-            if p.evaluate('__vd.boss.dead||__vd.boss.phase')!=phase:break
-        assert pos[2]==14-7*phase,pos
-        if phase<2:
-            sim('dj',93)
-            print('next port',sim('',12))
+    socket(10)
+    assert not p.evaluate('__vd.isSolid(22,16)')
+    p.evaluate('()=>{__vd.x=__vd.boss.left+90}')
+    # The colour of the shield changes with the phase; tests/bosses.py checks the fight itself
+    seen=p.evaluate("""()=>{const s=__vd,b=s.boss,seen=[];for(let n=0;n<6000&&!b.dead;n++){s.inv=9;if(!seen.includes(b.vlan))seen.push(b.vlan);s.vlan=b.vlan;if(b.state!=='dying'&&n%6===0)b.strike({x:b.x-20,y:b.y-20,w:40,h:40},null,s.vlan,1);s.update(performance.now(),1000/60)}return b.dead&&seen}""")
+    assert seen==[10,20,30],seen
+    sim('',5)
     assert p.evaluate('__vd.gateOpen && __vd.boss.dead')
-    sim('d',37)
-    sim('',8)
+    p.evaluate("()=>{const x=__vd.fl.rows.map((r,y)=>[r.indexOf('X'),y]).find(a=>a[0]>0);__vd.x=x[0]*32+5;__vd.y=x[1]*32+2}")
+    sim('',20)
     p.evaluate('void __vd.game.loop.wake()')
     p.keyboard.press('e')
     p.wait_for_function("__vd.fl.id==='f3' && __vd.ground && !__vd.dead",timeout=4500)
@@ -153,15 +151,15 @@ with sync_playwright() as pw:
     p.evaluate("localStorage.clear()")
     scene('lobby',26)
     sim('e')
-    assert p.locator('[data-item=magnet]').is_disabled()
+    assert p.locator('[data-item=power]').is_disabled()
     p.keyboard.press('Escape')
     for floor, x in [('f1',63),('f2',29)]:
         scene(floor,x)
-        sim('wl',28)
+        star()
         assert p.evaluate('__vd.explore.portals[0].visible')
     scene('lobby',9)
     assert p.evaluate('__vd.explore.portals.every(i=>!i.visible)')
-    sim('wl',25)
+    star()
     assert p.evaluate('__vd.explore.portals.every(i=>i.visible)')
     p.evaluate('void __vd.game.loop.wake()')
     p.keyboard.press('e')
@@ -184,31 +182,31 @@ with sync_playwright() as pw:
     jump(43,7)
     assert p.evaluate('__vd.things.some(t=>t.ch==="R"&&t.got)')
     scene('echo',6)
-    sim('wl',28)
+    star()
     assert not p.evaluate('__vd.gateOpen')
     scene('echo',16)
-    sim('wl',32)
+    star()
     assert not p.evaluate('__vd.explore.complete')
     assert not p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).rooms['star:echo:16']")
     scene('echo',24)
     sim('a j',25);sim('j',21)
-    print('right',sim('wlj',46))
+    print('right',star())
     assert not p.evaluate('__vd.gateOpen')
     scene('echo',8)
     jump(26,14)
     jump(32,11)
-    print('shot',sim('wlj',55))
+    print('shot',star())
     assert p.evaluate('__vd.gateOpen')
     print('echo ok')
     scene('prism',7)
-    sim('wl',26)
+    star()
     assert not p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).rooms['star:prism:7']")
     for x,id,target in [(4,10,7),(10,20,15),(20,30,24)]:
         scene('prism',x)
         socket(id)
         if id==20:jump(35,14)
         else:sim('d',round((target-x)*7.16));sim('',6)
-        print('prism',id,sim('wl',25))
+        print('prism',id,star())
     assert p.evaluate('__vd.gateOpen')
     print('prism ok')
     scene('prism',30)
@@ -227,27 +225,25 @@ with sync_playwright() as pw:
     sim('e')
     before=p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).coins")
     print('wallet',before)
-    for item in ['fan','magnet','heart']:
+    for item in ['range','power','heart']:
         button=p.locator('[data-item='+item+']')
         button.click(timeout=1800)
-    assert p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).coins") == before-435
+    assert p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).coins") == before-690
     p.keyboard.press('Escape')
-    sim('l')
-    assert p.evaluate("__vd.rays.length===3")
     scene('lobby',26)
     sim('e')
-    assert p.locator('.ware:has([data-item=fan]) i').inner_text()=='◆◇'
+    assert p.locator('.ware:has([data-item=range]) i').inner_text()=='◆◇'
     assert p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).maxHp===6")
     p.keyboard.press('Escape')
     print('shop purchases, single payment and reload ok')
     scene('echo',12,True)
-    sim('kj',1)
+    p.evaluate('void(__vd.energy=3)');sim('l',2);sim('',1)
     assert p.evaluate('__vd.pulse>0 && __vd.energy<3')
     sim('dj',60)
     assert p.evaluate('__vd.combo>=3')
     sim('',165)
     assert p.evaluate('__vd.combo===0')
     assert p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).best.combo>=3")
-    print('dash wave, chain, record, timeout ok')
+    print('light burst, chain, record, timeout ok')
     assert not errors,errors
     b.close()

@@ -24,14 +24,14 @@ with sync_playwright() as pw:
     print(walk(118),walk(123.8,True),walk(131),walk(136.8,True),walk(153))
     assert p.evaluate('__vd.isSolid(181,10)')
     walk(160)
-    for _ in range(90):
-        sim('jwl ',30)
+    for _ in range(200):
+        p.evaluate("()=>{const b=__vd.boss;if(b.active&&b.state!=='dying'){b.strike({x:b.x-20,y:b.y-20,w:40,h:40},null,b.vlan,3)}}"); sim('',12)
         if p.evaluate('__vd.boss.dead'): break
     assert p.evaluate('__vd.boss.dead && !__vd.isSolid(181,10)'); assert walk(183.4)[1]==17
     p.evaluate('void __vd.game.loop.wake()'); p.keyboard.press('e'); p.wait_for_function("__vd.fl.id==='f2'&&__vd.ground&&!__vd.dead"); print('echo flood ok')
     for f,room,x,y in [('f3','t3',101,19),('f4','t4',124,7),('f5','t5',116,43),('f6','t6',104,15),('f7','t7',101,7)]:
         at(f,x,y); assert not p.evaluate("__vd.explore.portals[0].visible")
-        sim('wl',30); assert p.evaluate("__vd.explore.portals[0].visible"),f
+        (sim('wj ',34),sim('',34)); assert p.evaluate("__vd.explore.portals[0].visible"),f
         p.evaluate('void __vd.game.loop.wake()'); p.keyboard.press('e'); p.wait_for_function(f"__vd.fl.id==='{room}'&&__vd.ground&&!__vd.dead"); p.evaluate('void __vd.game.loop.sleep()')
         assert not p.evaluate("__vd.things.find(t=>t.ch==='G').img.visible")
         walk(8)
@@ -45,7 +45,7 @@ with sync_playwright() as pw:
         assert p.evaluate("JSON.parse(localStorage['vlan-depths-v1']).abilities[__vd.fl.trial.chip]"),room
         for tx in (12,2.5): walk(tx,room=='t5')
         p.evaluate('void __vd.game.loop.wake()'); p.keyboard.press('e'); p.wait_for_function(f"__vd.fl.id==='{f}'&&__vd.ground&&!__vd.dead"); print(room,'ok',flush=True)
-    at('f8',11,29); sim('wl',30); p.evaluate("__vd.vlan=10"); sim('wl',30); assert p.evaluate("__vd.explore.portals[0].visible")
+    at('f8',11,29); (sim('wj ',34),sim('',34)); p.evaluate("__vd.vlan=10"); (sim('wj ',34),sim('',34)); assert p.evaluate("__vd.explore.portals[0].visible")
     # The phoenix chip stands up once, then the courier sleeps
     at('f1',101,16)
     r=p.evaluate("()=>{const s=__vd;for(let i=0;i<5;i++){s.inv=0;s.hurt()} const a=s.dead;for(let i=0;i<2;i++){s.inv=0;s.hurt()} return [a,s.risen,s.dead]}"); print('phoenix',r); assert r==[False,True,True]

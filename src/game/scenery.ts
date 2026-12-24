@@ -283,7 +283,7 @@ export function scenery(s: Phaser.Scene, mood: string, room?: string) {
   };
 }
 
-export function titleArt() {
+export function titleArt(figure = true) {
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = 864;
@@ -313,7 +313,7 @@ export function titleArt() {
     halo(c, 430, 388, 86, '#ffb83a94');
     halo(c, 430, 388, 34, '#ffdc7694');
   };
-  hero.src = import.meta.env.BASE_URL + 'sprites/courier10.png';
+  if (figure) hero.src = import.meta.env.BASE_URL + 'sprites/courier10.png';
   const rand = random(20);
   for (let i = 0; i < 86; i++) {
     const x = 100 + rand() * 435,

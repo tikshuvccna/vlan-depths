@@ -169,6 +169,62 @@ export function ensureTextures(s: Phaser.Scene): void {
     poly(c, gold, 16, 6, 24, 16, 16, 23, 8, 16);
     box(c, 9, 26, 14, 2, gold);
   });
+  // The cut of the blade: a crescent, thick in the middle, open toward the hand.
+  make('slash', 256, 256, (c) => {
+    c.translate(128, 128);
+    for (const [r, inner, shift, col] of [
+      [120, 96, -30, '#ffffff3c'],
+      [116, 98, -24, '#ffffff8a'],
+      [112, 102, -17, '#ffffff'],
+    ] as const) {
+      c.beginPath();
+      c.arc(0, 0, r, -1.25, 1.25);
+      c.arc(shift, 0, inner + 14, 0.98, -0.98, true);
+      c.closePath();
+      c.fillStyle = col;
+      c.fill();
+    }
+    // Speed lines behind the edge.
+    for (let i = 0; i < 7; i++) {
+      c.beginPath();
+      c.arc(0, 0, 70 + i * 6, -0.9 + i * 0.08, 0.35 + i * 0.05);
+      c.strokeStyle = '#ffffff30';
+      c.lineWidth = 1.5;
+      c.stroke();
+    }
+  });
+  make('magnet', 40, 44, (c) => {
+    halo(c, 20, 22, 20, '#ff6f7dbb');
+    c.lineWidth = 9;
+    c.strokeStyle = ink;
+    c.beginPath();
+    c.arc(20, 22, 10, Math.PI, 0);
+    c.stroke();
+    c.lineWidth = 6.5;
+    c.strokeStyle = '#ff4d61';
+    c.stroke();
+    for (const x of [6.5, 26.5]) {
+      box(c, x, 22, 7, 9, '#ff4d61', 1);
+      box(c, x, 30, 7, 6, '#f4f8ff', 1);
+    }
+  });
+  make('hall', 104, 100, (c) => {
+    halo(c, 52, 56, 50, '#ffcf72a0');
+    for (const x of [4, 86]) {
+      box(c, x, 14, 14, 86, ink);
+      box(c, x + 3, 18, 8, 82, '#4c5a92');
+      box(c, x - 3, 8, 20, 8, gold);
+    }
+    poly(c, ink, 2, 14, 52, -4, 102, 14);
+    poly(c, '#59669f', 12, 13, 52, 0, 92, 13);
+    c.fillStyle = ramp(c, 16, 100, '#241b4d', '#6b3f86', '#ffb35c');
+    c.fillRect(20, 18, 64, 82);
+    poly(c, '#0b1029', 38, 100, 38, 58, 52, 42, 66, 58, 66, 100);
+    for (const s of [-1, 1]) poly(c, gold, 52 + s * 6, 46, 52 + s * 17, 26, 52 + s * 15, 50);
+    disk(c, 52, 56, 9, '#f2f6ff');
+    disk(c, 48.5, 56, 2.2, ink);
+    disk(c, 55.5, 56, 2.2, ink);
+  });
   make('dot', 6, 6, (c) => disk(c, 3, 3, 3, '#ffffff'));
   make('glow', 128, 128, (c) => halo(c, 64, 64, 64, '#ffc462bd'));
   make('save', 42, 54, (c) => {

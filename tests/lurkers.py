@@ -23,7 +23,7 @@ with sync_playwright() as pw:
         at('t3',19,16); p.evaluate("""k=>{const s=__vd;s.trial.done=true;s.spawn=0;window.__k=k}""",kind)
         p.evaluate("""async k=>{const src=performance.getEntriesByType('resource').map(r=>r.name).find(n=>n.includes('/src/game/foes.ts'));const m=await import(src);m.spawnFoe(__vd,k,23.5*32,(k==='w'||k==='s'?7:16.9)*32+0,true)}""",kind)
         r=p.evaluate(SIM,[kind,600,False]); print(kind,json.dumps(r)); assert (r['inside']<3 or kind=='w') and r['hurt']>0,kind  # wave fliers may drift through decks
-        won=p.evaluate("""()=>{const s=__vd,e=window.__e;for(let i=0;i<60*40&&e.hp;i++){s.inv=9;s.face=Math.sign(e.x-s.x)||1;if(!s.pingCd&&Math.hypot(e.x-s.x,e.y-s.y)<75){s.pingCd=.32;s.doPing()}s.update(performance.now(),1000/60)}return e.hp===0}"""); assert won,kind
+        won=p.evaluate("""()=>{const s=__vd,e=window.__e;for(let i=0;i<60*40&&e.hp;i++){s.inv=9;s.face=Math.sign(e.x-s.x)||1;if(!s.sword.cd&&Math.hypot(e.x-s.x,e.y-s.y)<75)s.sword.swing();s.update(performance.now(),1000/60)}return e.hp===0}"""); assert won,kind
     # Live pictures and frame rate
     for name,f,x,y in [('f1','f1',80,16),('f2','f2',45,16),('f3','f3',30,31),('f5','f5',36,43),('f7','f7',62,36),('lobby','lobby',12,16)]:
         at(f,x,y); p.evaluate('void __vd.game.loop.wake()'); p.evaluate("()=>{window.__f=0;__vd.events.on('postupdate',()=>window.__f++);window.__t=performance.now();setInterval(()=>__vd.inv=5,50)}"); p.wait_for_timeout(2300); print(name,'fps',round(p.evaluate('__f/(performance.now()-__t)*1000'))); p.screenshot(path=f'tmp/a-{name}.png')

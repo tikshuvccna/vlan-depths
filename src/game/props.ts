@@ -22,7 +22,7 @@ export function plantProps(s: Phaser.Scene, f: Floor): { x: number; y: number; n
   const rand = random(f.w * 13 + f.rows.length),
     H = f.rows.length;
   const busy = (x: number, y: number) => {
-    for (let i = -1; i <= 1; i++) if (!'.o'.includes(f.rows[y]?.[x + i] ?? '#') && !/[ef1-3rvthmnswiu]/.test(f.rows[y][x + i])) return true;
+    for (let i = -1; i <= 1; i++) if (!'.o'.includes(f.rows[y]?.[x + i] ?? '#') && !/[ef1-3rvthmnswiuqpjJ]/.test(f.rows[y][x + i])) return true;
     return false;
   };
   let n = Math.floor(rand() * list.length);

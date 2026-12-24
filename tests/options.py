@@ -11,19 +11,20 @@ with sync_playwright() as pw:
         if sleep: p.evaluate('void __vd.game.loop.sleep()')
     def sim(keys,n=1): p.evaluate("""([keys,n])=>{for(const code of keys)window.dispatchEvent(new KeyboardEvent('keydown',{code}));
         for(let i=0;i<n;i++){__vd.inv=9;__vd.update(performance.now(),1000/60)} for(const code of keys)window.dispatchEvent(new KeyboardEvent('keyup',{code}))}""",[keys,n])
-    rays=lambda: p.evaluate('__vd.rays.map(r=>[Math.round(r.vx),Math.round(r.vy)])')
     menu=lambda name: p.get_by_role('button',name=name,exact=True).click()
-    # Aim
-    at('lobby',12); sim(['KeyL']); assert rays()==[[760,0]],rays()
-    sim([],40); assert rays()==[]
-    y=p.evaluate('__vd.y'); sim(['ArrowUp','KeyL'],2); assert rays()==[[0,-760]],rays(); assert p.evaluate('__vd.y')==y
-    print('forward, up, no jump on the up arrow: ok')
-    # Bind: fire on F, then give fire the jump key and see the swap
+    # The blade: forward, upward and downward
+    way=lambda: p.evaluate('[__vd.sword.way,__vd.sword.show>0]')
+    at('lobby',12); assert not way()[1]; sim(['KeyJ']); assert way()==['side',True],way(); sim([],40); assert not way()[1]
+    y=p.evaluate('__vd.y'); sim(['ArrowUp','KeyJ'],2); assert way()==['up',True] and p.evaluate('__vd.y')==y; sim([],40)
+    sim(['Space'],12); sim(['ArrowDown','KeyJ'],2); assert way()==['down',True],way(); sim([],60)
+    p.evaluate('void(__vd.energy=3)'); sim(['KeyL'],2); sim([],1); assert p.evaluate('__vd.energy')<1,'the light did not burst'
+    print('blade directions, light burst, no jump on the up arrow: ok')
+    # Bind: light on F, then give the blade the jump key and see the swap
     at('lobby',12,sleep=False); p.keyboard.press('Escape'); menu('הגדרות'); menu('שינוי מקשים'); p.screenshot(path='tmp/o-keys.png')
-    p.locator('[data-bind=shoot0]').click(); p.keyboard.press('f'); assert p.locator('[data-bind=shoot0]').inner_text()=='F'
-    p.locator('[data-bind=shoot0]').click(); p.keyboard.press('F5'); assert p.locator('[data-bind=shoot0]').inner_text()=='F'
+    p.locator('[data-bind=focus0]').click(); p.keyboard.press('f'); assert p.locator('[data-bind=focus0]').inner_text()=='F'
+    p.locator('[data-bind=focus0]').click(); p.keyboard.press('F5'); assert p.locator('[data-bind=focus0]').inner_text()=='F'
     p.locator('[data-bind=ping0]').click(); p.keyboard.press('Space'); assert p.locator('[data-bind=ping0]').inner_text()=='רווח' and p.locator('[data-bind=jump0]').inner_text()=='J'
-    at('lobby',12); sim(['KeyL']); assert rays()==[]; sim(['KeyF']); assert len(rays())==1
+    at('lobby',12); e='__vd.energy'; p.evaluate('void(__vd.energy=3)'); sim(['KeyL'],2); sim([],1); assert p.evaluate(e)==3; sim(['KeyF'],2); sim([],1); assert p.evaluate(e)<1
     sim(['KeyJ'],3); assert p.evaluate('!__vd.ground'); print('rebind, reserved key, swap, reload: ok')
     p.evaluate('void __vd.game.loop.wake()'); p.keyboard.press('Escape'); menu('הגדרות'); menu('שינוי מקשים'); menu('איפוס לברירת המחדל'); assert p.locator('[data-bind=ping0]').inner_text()=='J'
     # Manager mode
@@ -43,13 +44,14 @@ with sync_playwright() as pw:
     # Workshop: every tier can be bought and does something harmless
     p.evaluate("()=>{const s="+SAVE+";s.coins=99999;localStorage['vlan-depths-v1']=JSON.stringify(s)}")
     at('lobby',26); sim(['KeyE']); p.screenshot(path='tmp/o-shop.png'); n=0
-    while p.locator('.ware button:not(:disabled)').count(): p.locator('.ware button:not(:disabled)').first.click(); n+=1
+    free='.ware button:not(:disabled):not([data-item=magnet])'
+    while p.locator(free).count(): p.locator(free).first.click(); n+=1; assert n<60
     print('tiers',n,'total',99999-p.evaluate(SAVE+'.coins')); p.screenshot(path='tmp/o-shop2.png'); p.keyboard.press('Escape')
-    at('f1',5); assert p.evaluate('__vd.energy')==3; sim(['KeyL']); assert len(rays())==5
+    at('f1',5); assert p.evaluate('__vd.energy')==3; sim(['KeyJ']); assert way()[1]
     # Flat floor: asleep, then woken by walking up, or by a broadcast
     p.evaluate('localStorage.clear()'); at('f1',3); A="__vd.enemies.filter(e=>e.awake).length"; print('awake at start',p.evaluate(A),'of',p.evaluate('__vd.enemies.length'))
     f='__vd.enemies.find(e=>Math.floor(e.hx/32)===12).awake'; sim([],5); assert not p.evaluate(f); sim(['KeyD'],40); assert p.evaluate(f); print('wakes when near: ok')
-    at('f1',3); sim(['KeyJ']); assert p.evaluate(f) and 'הפינג העיר' in p.locator('#toast').inner_text()
+    at('f1',3); sim(['KeyJ']); assert p.evaluate(f) and 'ההנפה העירה' in p.locator('#toast').inner_text()
     # Every crab moves while nobody is seen
     for fl in ['f2','f4','f5','f6','f7','f8']:
         at(fl); r=p.evaluate("""()=>{const s=__vd,out=[];for(const e of s.enemies.filter(e=>e.kind==='h')){let a=1e9,z=-1e9;for(let i=0;i<400;i++){s.x=e.x;s.y=e.y-400;s.inv=9;const clear=s.clearPath;s.clearPath=()=>false;
@@ -57,5 +59,5 @@ with sync_playwright() as pw:
         print(fl,'crab [tile, px walked]',r)
     # Phone
     m=b.new_context(viewport={'width':740,'height':360},has_touch=True,is_mobile=True).new_page(); m.on('pageerror',lambda e:errs.append(str(e))); m.goto(url+'?floor=f1'); m.wait_for_function('window.__vd&&__vd.ground'); m.wait_for_timeout(800)
-    m.evaluate("document.querySelector('[data-k=\"up shoot\"]').dispatchEvent(new PointerEvent('pointerdown'))"); m.wait_for_timeout(120); assert m.evaluate('__vd.rays.some(r=>r.vy<-700)'); m.screenshot(path='tmp/o-phone.png')
+    m.evaluate("document.querySelector('[data-k=\"up ping\"]').dispatchEvent(new PointerEvent('pointerdown'))"); m.wait_for_timeout(120); assert m.evaluate('__vd.sword.way')=='up'; m.screenshot(path='tmp/o-phone.png')
     assert not errs,errs; print('all ok'); b.close()

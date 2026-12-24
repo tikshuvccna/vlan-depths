@@ -12,13 +12,25 @@ export interface SaveData {
 const KEY = 'vlan-depths-v1';
 const fresh = (): SaveData => ({
   v: 1, vlan: 1, coins: 0, hp: 5, maxHp: 5, abilities: {}, lessons: {}, cards: [], paid: {}, defeated: {},
-  checkpoint: { floor: 'lobby', x: 3, y: 16 }, rooms: {}, best: {},
+  checkpoint: { floor: 'lobby', x: 3, y: 16 }, rooms: { 'sword:paid': true }, best: {},
   settings: { calm: false, music: true, sfx: true, touch: false }, seenTips: {}, playMs: 0,
 });
+/** Upgrades of the shooting era. Their price goes back to the wallet. */
+const RETIRED: Record<string, number> = { magnet: 45, magnet2: 140, fan: 240, fan2: 520, pierce: 360 };
+// Everything load() needs must stand above this line.
 export let save: SaveData = load();
 function load(): SaveData {
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) return { ...fresh(), ...s, settings: { ...fresh().settings, ...s.settings } }; } catch { /* ignore */ }
+  try { let s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) s = { ...fresh(), ...s, settings: { ...fresh().settings, ...s.settings } } as SaveData; if (s) return modern(s); } catch { /* ignore */ }
   return fresh();
+}
+function modern(s: SaveData): SaveData {
+  for (const [k, price] of Object.entries(RETIRED))
+    if (s.abilities[k]) { delete s.abilities[k]; s.coins += price; }
+  if (s.abilities.power && !s.rooms['sword:paid']) s.coins += 240;
+  s.rooms['sword:paid'] = true;
+  const keys = s.settings.keys;
+  if (keys?.shoot) { keys.focus = keys.shoot; delete keys.shoot; }
+  return s;
 }
 export const store = (): void => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ } };
 /** A new game keeps the settings of this device: sound, keys and manager mode. */
@@ -38,6 +50,6 @@ export function setAdmin(on: boolean): void {
 export function payOnce(key: string, n: number): number { if (save.paid[key]) return 0; save.paid[key] = true; save.coins += n; store(); return n; }
 export const exportCode = (): string => btoa(unescape(encodeURIComponent(JSON.stringify({ ...save, settings: { ...save.settings, admin: false } }))));
 export function importCode(code: string): boolean {
-  try { const s = JSON.parse(decodeURIComponent(escape(atob(code.trim())))); if (s && s.v === 1) { save = { ...fresh(), ...s, settings: { ...fresh().settings, ...s.settings, admin: false } }; store(); return true; } } catch { /* bad code */ }
+  try { const s = JSON.parse(decodeURIComponent(escape(atob(code.trim())))); if (s && s.v === 1) { save = { ...fresh(), ...s, settings: { ...fresh().settings, ...s.settings, admin: false } }; modern(save); store(); return true; } } catch { /* bad code */ }
   return false;
 }

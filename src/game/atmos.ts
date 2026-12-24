@@ -146,6 +146,9 @@ export class Atmos {
   private cometT = 3;
   private veils: Phaser.GameObjects.TileSprite[] = [];
   private flashes: Phaser.GameObjects.Image[] = [];
+  /** Set by the beacon: the night lifts for good. */
+  dawn = false;
+  private lift = 0;
   private slow = 0;
   private look = 0;
   constructor(
@@ -264,6 +267,7 @@ export class Atmos {
     this.look += (want - this.look) * (1 - Math.exp(-dt * 2.1));
     cam.setFollowOffset(-this.look, 0);
     this.veils.forEach((v, i) => v.setTilePosition(cx * 1.28, 0).setY((i ? VH + 58 : -26) - Phaser.Math.Clamp((s.vy || 0) * 0.008, -5, 5)));
+    if (this.dawn) this.lift = Math.min(1, this.lift + 0.008);
     this.shade(t, cx, cy);
     this.watch(dt);
   }
@@ -329,11 +333,12 @@ export class Atmos {
     cut(s.x + 11 + s.face * 14, s.y + 10, 235 + s.energy * 22 + (s.pulse > 0 ? 190 : 0) + 4 * Math.sin(t * 3), 1);
     if (s.boss && !s.boss.dead) cut(s.boss.x, s.boss.y, 240, 0.9);
     for (const o of s.orbs) cut(o.x, o.y, 74, 0.85);
+    for (const h of s.boss?.hazards ?? []) cut(h.x, h.y, 90, 0.8);
     for (const r of s.rays) cut(r.x, r.y, 96, 0.85);
     // Awake faults carry a faint light of their own, so none can hit you unseen.
     for (const e of s.enemies) if (e.hp) cut(e.x + e.w / 2, e.y + e.h / 2, e.state === 'aim' || e.state === 'rush' ? 105 : 78, e.awake ? 0.8 : 0.4);
     this.rt.clear();
-    this.rt.fill(this.air.shade, save.settings.calm ? this.air.dark * 0.6 : this.air.dark);
+    this.rt.fill(this.air.shade, (save.settings.calm ? this.air.dark * 0.6 : this.air.dark) * (1 - this.lift));
     this.rt.erase(this.holes.slice(0, n));
   }
   /** Drops the light layer on a computer that cannot hold 26 frames a second. */

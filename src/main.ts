@@ -7,7 +7,7 @@ import { initInput } from './game/input';
 import { openTitle } from './game/menus';
 import { unlockAudio, setMood } from './sfx';
 import { save, store } from './game/save';
-import { resetSession } from './game/PlayScene';
+import { addMagnet, resetSession } from './game/PlayScene';
 
 const params = new URLSearchParams(location.search);
 const game = new Phaser.Game({
@@ -30,6 +30,7 @@ const begin = (fresh: boolean) => {
   if (fresh) {
     save.checkpoint = { floor: 'lobby', x: 5, y: 16 };
     save.vlan = 1;
+    addMagnet(60);
     store();
   }
   game.scene.start('play', { floor: save.checkpoint.floor, spawn: 'checkpoint' });

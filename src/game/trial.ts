@@ -7,15 +7,15 @@ import { say, toast, hudRefresh } from './ui';
 import { spawnFoe, type Kind } from './foes';
 
 export const CHIPS: Record<string, { icon: string; title: string; detail: string }> = {
-  lance: { icon: '➹', title: 'רומח אור', detail: 'בירי למעלה, החזיקו גם ימינה או שמאלה כדי לירות באלכסון.' },
-  mirror: { icon: '◐', title: 'מראה', detail: 'פינג שפוגע בכדור אנרגיה מחזיר אותו אל התוקף.' },
+  lance: { icon: '➹', title: 'רומח אור', detail: 'מכה למעלה ומכה למטה חזקות פי אחד וחצי.' },
+  mirror: { icon: '◐', title: 'מראה', detail: 'חרב שפוגעת בכדור אנרגיה מחזירה אותו אל התוקף.' },
   thorns: { icon: '✺', title: 'קוצי אור', detail: 'כשפוגעים בכם, גל אור מכה את כל מי שקרוב.' },
-  twinping: { icon: '≋', title: 'הד כפול', detail: 'כל פינג חוזר פעם נוספת אחרי רגע.' },
+  twinping: { icon: '≋', title: 'הנפה כפולה', detail: 'כל הנפה חוזרת מיד בחצי עוצמה.' },
   phoenix: { icon: '♨', title: 'עוף החול', detail: 'פעם אחת בכל קומה קמים מחדש עם שני לבבות.' },
 };
 export const chipCount = () => Object.keys(CHIPS).filter((k) => save.abilities[k]).length;
 export const trialDone = (id: string) => !!save.rooms['trial:' + id];
-const FLY = 'fvn123w';
+const FLY = 'fvn123wp';
 const COST: [Kind, number][] = [
   ['e', 1],
   ['f', 1],
@@ -25,6 +25,8 @@ const COST: [Kind, number][] = [
   ['m', 2],
   ['i', 2],
   ['v', 2],
+  ['q', 2],
+  ['p', 2],
   ['n', 3],
   ['r', 3],
   ['u', 3],

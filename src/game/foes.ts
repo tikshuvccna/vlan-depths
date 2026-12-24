@@ -7,7 +7,7 @@ import { save, store } from './save';
 import { sfx } from '../sfx';
 import { toast } from './ui';
 
-export type Kind = 'e' | 'f' | '1' | '2' | '3' | 'r' | 'v' | 't' | 'h' | 'm' | 'k' | 'n' | 's' | 'w' | 'i' | 'u';
+export type Kind = 'e' | 'f' | '1' | '2' | '3' | 'r' | 'v' | 't' | 'h' | 'm' | 'k' | 'n' | 's' | 'w' | 'i' | 'u' | 'q' | 'p';
 export type FoeState = 'patrol' | 'chase' | 'aim' | 'rush' | 'rest' | 'stun';
 export interface Enemy {
   kind: Kind;
@@ -65,9 +65,12 @@ const FORMS: Record<Kind, Form> = {
   w: { tex: 'bat', w: 30, h: 28, size: 84, hp: 1, color: 0xb07bff, fly: true },
   i: { tex: 'mimic', w: 30, h: 30, size: 60, hp: 2, color: 0xffc53d },
   u: { tex: 'worm', w: 30, h: 44, size: 92, hp: 2, color: 0x3fe0b0 },
+  q: { tex: 'guard', w: 36, h: 52, size: 84, hp: 3, color: 0xff7a4a },
+  p: { tex: 'puffer', w: 34, h: 32, size: 66, hp: 2, color: 0xc07bff, fly: true },
 };
 /** Faults that wait in disguise. They cannot be touched and do not hurt until they show themselves. */
-const hiding = (e: Enemy) =>
+/** Lies in wait and cannot be hurt yet. */
+export const hiding = (e: Enemy) =>
   (e.kind === 'i' && e.state === 'patrol') || (e.kind === 'u' && (e.state === 'patrol' || e.state === 'chase' || e.state === 'aim'));
 export const isFoe = (c: string): c is Kind => c in FORMS;
 
@@ -75,17 +78,19 @@ export const isFoe = (c: string): c is Kind => c in FORMS;
 export const ALBUM: { kind: Kind; name: string; idea: string; tip: string }[] = [
   { kind: 'e', name: 'חיפושית הד', idea: 'הודעת Broadcast מגיעה לכל התחנות באותו VLAN.', tip: 'רודפת וזינוק קצר. נתרו מעליה.' },
   { kind: 'f', name: 'עש התגית', idea: 'תג 802.1Q מספר לאיזה VLAN שייכת המסגרת.', tip: 'צולל אליכם בקו ישר. זוזו ברגע ההבהוב.' },
-  { kind: '1', name: 'מדוזת VLAN', idea: 'תחנות באותו VLAN מדברות זו עם זו בלי נתב.', tip: 'רק פנס באותו צבע מנתק אותה.' },
+  { kind: '1', name: 'מדוזת VLAN', idea: 'תחנות באותו VLAN מדברות זו עם זו בלי נתב.', tip: 'רק חרב באותו צבע מנתקת אותה.' },
   { kind: 'r', name: 'קרנף ה־Trunk', idea: 'קישור Trunk נושא הרבה רשתות VLAN על כבל אחד.', tip: 'משוריין מלפנים. תנו לו להיתקע בקיר ותקפו.' },
-  { kind: 'v', name: 'צרעת ההצפה', idea: 'הצפת MAC ממלאת את טבלת הכתובות של המתג.', tip: 'יורה ממרחק. ירי מפיל אותה.' },
+  { kind: 'v', name: 'צרעת ההצפה', idea: 'הצפת MAC ממלאת את טבלת הכתובות של המתג.', tip: 'יורה ממרחק. קפצו והכו למעלה, או החזירו לה את הכדור.' },
   { kind: 't', name: 'צריח השידור', idea: 'מתג שולח Broadcast לכל הפורטים באותו VLAN.', tip: 'לא זז. התקרבו בין מטח למטח.' },
   { kind: 'h', name: 'סרטן הפורטים', idea: 'פורט פנוי ופעיל הוא דלת פתוחה, לכן מכבים אותו.', tip: 'רודף, קופץ ומרעיד את הרצפה. היו באוויר בנחיתה.' },
   { kind: 'm', name: 'משכפל הכתובות', idea: 'התחזות MAC: תוקף משתמש בכתובת של תחנה אחרת.', tip: 'מתפצל לשניים. הגל הטעון תופס את שניהם.' },
-  { kind: 'n', name: 'התאום המרושע', idea: 'Evil Twin: רשת Wi-Fi מתחזה עם אותו SSID.', tip: 'מופיע מאחוריכם. פינג קרוב חושף אותו.' },
+  { kind: 'n', name: 'התאום המרושע', idea: 'Evil Twin: רשת Wi-Fi מתחזה עם אותו SSID.', tip: 'מופיע מאחוריכם. מכת חרב חושפת אותו.' },
   { kind: 's', name: 'עכביש הלולאה', idea: 'לולאה בין מתגים מציפה את הרשת. פרוטוקול STP חוסם אותה.', tip: 'מטפס על קירות ותקרות ומזנק. פגיעה מפילה אותו.' },
   { kind: 'w', name: 'עטלף ההאזנה', idea: 'Sniffer מאזין לתעבורה. הצפנה מסתירה ממנו את התוכן.', tip: 'תלוי מהתקרה וצולל בקשת. הביטו למעלה.' },
-  { kind: 'i', name: 'הביט המתחזה', idea: 'Phishing: הודעה מפתה שמתחזה למקור אמין.', tip: 'ביט גדול שלא מרחף הוא מלכודת. פינג חושף אותו.' },
+  { kind: 'i', name: 'הביט המתחזה', idea: 'Phishing: הודעה מפתה שמתחזה למקור אמין.', tip: 'ביט גדול שלא מרחף הוא מלכודת. הנפה חושפת אותו.' },
   { kind: 'u', name: 'תולעת הרשת', idea: 'תולעת מחשב מתפשטת לבדה ממכונה למכונה דרך הרשת.', tip: 'זזה מתחת לרצפה. כשהאדמה רועדת, זוזו ואז תקפו.' },
+  { kind: 'q', name: 'שומר חומת האש', idea: 'חומת אש בודקת כל מנה לפי כללים וחוסמת מה שלא מותר.', tip: 'חסום מלפנים, ומשיב מכה. הכו מלמעלה או מאחור.' },
+  { kind: 'p', name: 'פצצת השידור', idea: 'סערת Broadcast: מסגרות משתכפלות בלי סוף עד שהרשת קורסת.', tip: 'פגיעה מעיפה אותה והיא מתפוצצת. העיפו אותה אל תקלות אחרות.' },
 ];
 export const foeSprite = (kind: Kind) => FORMS[kind].tex + '0';
 
@@ -178,17 +183,18 @@ export function wakeFoes(s: PlayScene) {
       wake(s, e);
       any = true;
     }
-  if (any) tip('wake', 'הפינג העיר את כולם! ברשת שטוחה כולם שומעים הכול.');
+  if (any) tip('wake', 'ההנפה העירה את כולם! ברשת שטוחה כולם שומעים הכול.');
 }
 
-/** One hit from a ping, a ray, a stomp or a dash. Returns true when the fault felt it. */
-export function strikeFoe(s: PlayScene, e: Enemy, vlan: number, power = 1, how: 'ping' | 'ray' | 'bolt' | 'stomp' | 'dash' = 'ping'): boolean {
+export type Blow = 'side' | 'up' | 'down' | 'wave' | 'ray' | 'stomp' | 'dash';
+/** One hit from the blade, a wave, a stomp or a dash. Returns true when the fault felt it. */
+export function strikeFoe(s: PlayScene, e: Enemy, vlan: number, power = 1, how: Blow = 'side'): boolean {
   if (!e.hp || e.flash > 0) return false;
   const c = mid(e);
   if (hiding(e)) {
-    // A ping exposes a false bit. Only a wave of light reaches a worm under the floor.
+    // A swing exposes a false bit. Only a wave or a blow downward reaches a worm under the floor.
     if (e.kind === 'i' && how !== 'dash') pop(s, e);
-    else if (e.kind === 'u' && power > 1 && how === 'ping') leap(s, e);
+    else if (e.kind === 'u' && (how === 'wave' || how === 'down')) leap(s, e);
     return false;
   }
   if (e.lens && vlan !== Number(e.kind) * 10) {
@@ -197,8 +203,8 @@ export function strikeFoe(s: PlayScene, e: Enemy, vlan: number, power = 1, how: 
     return false;
   }
   if (e.kind === 'n' && (e.state === 'patrol' || e.state === 'chase')) {
-    // Hidden twin. A ping exposes it, anything else passes through.
-    if (how !== 'ping') return false;
+    // Hidden twin. The blade exposes it, anything else passes through.
+    if (how === 'ray' || how === 'stomp' || how === 'dash') return false;
     e.state = 'stun';
     e.timer = 1.15;
     e.flash = 0.2;
@@ -207,12 +213,38 @@ export function strikeFoe(s: PlayScene, e: Enemy, vlan: number, power = 1, how: 
     tip('twin', 'חשפתם תאום מרושע! תקפו לפני שייעלם.');
     return false;
   }
-  // A forward bolt never pierces the shell. A ray from below or a charged ping does.
-  if (e.kind === 'r' && e.state !== 'stun' && (how === 'bolt' || (power < 2 && how !== 'ray'))) {
+  if (e.kind === 'q' && how !== 'wave' && how !== 'down' && how !== 'stomp' && e.state !== 'rush' && e.state !== 'rest' && Math.sign(s.x + 11 - c.x) === e.dir) {
+    // The wall of fire blocks from the front and answers at once.
+    e.flash = 0.16;
+    sfx.clang();
+    s.atmos.flash(c.x + e.dir * 22, c.y, 0xffd9a0, 1);
+    if (e.state !== 'aim' || e.timer > 0.24) {
+      e.state = 'aim';
+      e.timer = 0.24;
+    }
+    tip('guard', 'חומת האש חסמה! קפצו והכו למטה, או עברו מאחור.');
+    return false;
+  }
+  if (e.kind === 'p') {
+    // Batted away with a burning fuse.
+    const away = Math.sign(c.x - s.x - 11) || 1;
+    e.vx = how === 'up' ? away * 60 : how === 'down' ? away * 40 : away * 390;
+    e.vy = how === 'up' ? -330 : how === 'down' ? 300 : -70;
+    if (e.state !== 'rush') e.timer = 0.62;
+    e.state = 'rush';
+    e.flash = 0.25;
+    e.awake = true;
+    sfx.hit();
+    s.freeze(38);
+    tip('puffer', 'הפתיל בוער! העיפו אותה אל תקלות אחרות.');
+    return true;
+  }
+  // The shell opens to a wave, to a blow from below or behind, and after a crash into a wall.
+  if (e.kind === 'r' && e.state !== 'stun' && how !== 'wave' && how !== 'ray' && how !== 'up') {
     const front = Math.sign(s.x + 11 - c.x) === e.dir;
-    if (front || how === 'stomp') {
+    if (front || how === 'stomp' || how === 'down') {
       e.flash = 0.18;
-      sfx.nope();
+      sfx.clang();
       s.burst(c.x + e.dir * 26, c.y, 0xdfe9ff, 7);
       tip('ram', 'שריון! תקפו את הקרנף מאחור, או תנו לו להיתקע בקיר.');
       return false;
@@ -272,7 +304,7 @@ function tip(key: string, text: string) {
 function fell(s: PlayScene, e: Enemy) {
   const c = mid(e);
   s.chain();
-  e.img.destroy();
+  s.toss(e.img, (Math.sign(c.x - s.x - 11) || 1) * (150 + Math.random() * 120));
   e.lens?.destroy();
   sfx.hit();
   s.charge(save.abilities.capacitor ? 3 : 2);
@@ -298,9 +330,10 @@ function fell(s: PlayScene, e: Enemy) {
   if (e.kind === 'k') return;
   if (save.abilities.greed) save.coins++;
   if (e.kind === 'i') save.coins += 4;
-  const img = s.add.image(c.x, c.y, heart ? 'heart' : 'coin').setDepth(3);
-  if (heart) img.setDisplaySize(34, 34);
-  s.things.push({ ch: heart ? 'V' : 'o', tx: -1, ty: -1, img });
+  if (heart) {
+    const img = s.add.image(c.x, c.y, 'heart').setDepth(3).setDisplaySize(34, 34);
+    s.things.push({ ch: 'V', tx: -1, ty: -1, img });
+  } else s.dropBit(c.x, c.y, (Math.sign(c.x - s.x - 11) || 1) * (60 + Math.random() * 90), -270 - Math.random() * 90);
 }
 
 /** Moves a body with tile collision. Returns what it bumped into. */
@@ -480,6 +513,8 @@ const BRAINS: Record<Kind, Brain> = {
   w: bat,
   i: mimic,
   u: worm,
+  q: guard,
+  p: puffer,
   '1': medusa,
   '2': medusa,
   '3': medusa,
@@ -837,6 +872,85 @@ function worm(s: PlayScene, e: Enemy, v: View) {
     }
   }
 }
+/** Firewall guard: walks behind its shield, strikes, and is open only during the blow. */
+function guard(s: PlayScene, e: Enemy, v: View) {
+  const near = v.sees && Math.abs(v.dy) < 100;
+  if (e.state === 'patrol' || e.state === 'chase') {
+    if (near) {
+      // Turning takes a moment, so a quick step behind it pays.
+      if (e.dir !== v.side) {
+        e.turn += v.dt;
+        if (e.turn > 0.42) {
+          e.dir = v.side;
+          e.turn = 0;
+        }
+      } else e.turn = 0;
+      e.vx = e.dir === v.side ? e.dir * 82 * v.k : 0;
+      if (Math.abs(v.dx) < 96 && e.dir === v.side && e.timer <= 0) {
+        go(e, 'aim', 0.42);
+        e.vx = 0;
+      }
+    } else walkHome(e, 44);
+  } else if (e.state === 'aim') {
+    e.vx = 0;
+    if (e.timer <= 0) {
+      go(e, 'rush', 0.24);
+      e.vx = e.dir * 330;
+      sfx.blade();
+    }
+  } else if (e.state === 'rush') {
+    // The blade reaches past the shield.
+    const x = mid(e).x + e.dir * 34;
+    if (!s.dead && Math.abs(s.x + 11 - x) < 38 && Math.abs(v.dy) < 38) s.hurt(1, e.dir);
+    if (e.timer <= 0) go(e, 'rest', 0.75);
+  } else {
+    e.vx *= 1 - Math.min(1, 9 * v.dt);
+    if (e.timer <= 0) go(e, 'patrol', 0.3);
+  }
+  const hit = move(s, e, v.dt, true);
+  if ((hit.wall || hit.lip) && e.state === 'patrol' && !near) e.dir *= -1;
+}
+/** Broadcast bomb: drifts toward you, swells and bursts. Every fault near it is hit as well. */
+function puffer(s: PlayScene, e: Enemy, v: View) {
+  if (e.state === 'rush') {
+    // Fuse burning. Flies where the blade sent it.
+    e.vy += 420 * v.dt;
+    const bump = glide(s, e, v.dt),
+      c = mid(e);
+    s.atmos.spark(c.x, c.y, (Math.random() - 0.5) * 120, -80, 0xffa35c, 0.3, 2);
+    const near = s.enemies.some((o) => o !== e && o.hp && !hiding(o) && Math.hypot(mid(o).x - c.x, mid(o).y - c.y) < 40);
+    if (e.timer <= 0 || (bump && e.timer < 0.5) || near) blast(s, e);
+  } else if (e.state === 'aim') {
+    e.vx *= 0.96;
+    e.vy *= 0.96;
+    glide(s, e, v.dt);
+    if (e.timer <= 0) blast(s, e);
+  } else {
+    if (v.sees) float(s, e, s.x - 4, s.y - 14 + Math.sin(e.t * 3) * 16, 96 * v.k, v.dt);
+    else float(s, e, e.hx + 50 * Math.sin(e.t * 0.7), e.hy + 18 * Math.sin(e.t * 1.6), 60, v.dt);
+    e.dir = v.side;
+    if (v.sees && v.dist < 72) {
+      go(e, 'aim', 0.6);
+      sfx.alert();
+    }
+  }
+}
+function blast(s: PlayScene, e: Enemy) {
+  const c = mid(e),
+    r = 92;
+  e.hp = 0;
+  e.img.destroy();
+  save.rooms['foe:p'] = true;
+  sfx.boom();
+  s.quake(0.007, 180);
+  s.atmos.flash(c.x, c.y, 0xffe0b0, 3);
+  s.ringAt(c.x, c.y, 0xff8f5c);
+  s.burst(c.x, c.y, 0xff8f5c, 34);
+  s.dropBit(c.x, c.y, 60, -260);
+  if (Math.hypot(s.x + 11 - c.x, s.y + 15 - c.y) < r) s.hurt(1, s.x + 11 > c.x ? 1 : -1);
+  for (const o of [...s.enemies])
+    if (o.hp && o !== e && Math.hypot(mid(o).x - c.x, mid(o).y - c.y) < r + 14) strikeFoe(s, o, o.lens ? Number(o.kind) * 10 : s.vlan, 2, 'wave');
+}
 function aim(e: Enemy, s: PlayScene, speed: number) {
   const c = mid(e),
     a = Math.atan2(s.y + 14 - c.y, s.x + 11 - c.x);
@@ -874,6 +988,8 @@ function dress(s: PlayScene, e: Enemy, F: Form) {
   if (e.kind === 'w' && e.state === 'rush') e.gy = 1;
   if (e.kind === 'w' && e.state === 'patrol') e.gy = -1;
   if (e.kind === 'i') frame = e.state === 'patrol' ? 0 : !e.ground ? 2 : e.state === 'aim' ? 1 : 1 + 2 * (Math.floor(e.t * 10) % 2);
+  if (e.kind === 'q') frame = rush ? 3 : aiming ? 2 : e.vx ? Math.floor(e.t * 6) % 2 : 0;
+  if (e.kind === 'p') frame = rush ? (Math.floor(e.t * 16) % 2) + 2 : aiming ? (e.timer < 0.3 ? 3 : 2) : Math.floor(e.t * 3) % 2;
   if (e.kind === 'u') frame = hiding(e) ? 0 : 1 + (Math.floor(e.t * 9) % 3);
   let sx = F.size,
     sy = F.size;
@@ -887,7 +1003,7 @@ function dress(s: PlayScene, e: Enemy, F: Form) {
     sy *= 1 - w;
   }
   // Ground sprites stand on the bottom edge of their body. The art has a small margin under the feet.
-  const y = F.fly ? c.y + Math.sin(e.t * 4) * 3 : e.y + e.h - sy * 0.5 + F.size * (e.kind === 'e' ? 0.19 : e.kind === 'h' ? 0.18 : e.kind === 'i' ? (e.state === 'patrol' ? 0.16 : 0.1) : e.kind === 'u' ? 0.07 : 0.13);
+  const y = F.fly ? c.y + Math.sin(e.t * 4) * 3 : e.y + e.h - sy * 0.5 + F.size * (e.kind === 'e' ? 0.19 : e.kind === 'h' ? 0.18 : e.kind === 'i' ? (e.state === 'patrol' ? 0.16 : 0.1) : e.kind === 'u' ? 0.07 : e.kind === 'q' ? 0.09 : 0.13);
   if (e.kind === 's') {
     // Feet follow the surface. The body eases round corners instead of snapping.
     const to = e.state === 'rush' ? 0 : Math.atan2(-e.gx, e.gy);
@@ -929,7 +1045,7 @@ function dress(s: PlayScene, e: Enemy, F: Form) {
 function touch(s: PlayScene, e: Enemy, dx: number) {
   if (s.dead || s.x >= e.x + e.w || s.x + 22 <= e.x || s.y >= e.y + e.h || s.y + 30 <= e.y) return;
   if (e.kind === 'n' && e.state !== 'rush') return;
-  if (hiding(e)) return;
+  if (hiding(e) || e.kind === 'p') return;
   if (s.dashT > 0) {
     if (save.abilities.flare && strikeFoe(s, e, s.vlan, 1, 'dash')) s.dashCd = 0;
     return;
@@ -955,7 +1071,7 @@ export function drawFoes(s: PlayScene, g: Phaser.GameObjects.Graphics, t: number
         g.fillStyle(0xcfeaff, 0.55).fillCircle(x + 7 + i * 5, y - 22 - i * 3 + Math.sin(t * 3), 2 - i * 0.4);
       continue;
     }
-    if (e.max > 1 && e.hp < e.max)
+    if (e.max > 1 && e.hp < e.max && e.kind !== 'p')
       for (let i = 0; i < e.max; i++)
         g.fillStyle(i < e.hp ? 0xff7f94 : 0x2a2f4c, 0.95).fillRoundedRect(x - e.max * 5 + i * 10, e.y - 20, 8, 4, 2);
     if (e.kind === 'w' && e.gy < 0) {
@@ -970,7 +1086,7 @@ export function drawFoes(s: PlayScene, g: Phaser.GameObjects.Graphics, t: number
           const u = x + e.dir * (30 + i * 26);
           g.fillStyle(0xff8a6a, 0.85 - i * 0.065).fillTriangle(u, e.y + 16, u, e.y + 34, u + e.dir * 13, e.y + 25);
         }
-      else if (e.kind !== 'h' && e.kind !== 'k' && e.kind !== 'e' && !'swiu'.includes(e.kind))
+      else if (e.kind !== 'h' && e.kind !== 'k' && e.kind !== 'e' && !'swiuqp'.includes(e.kind))
         for (let i = 1; i < 10; i++)
           g.fillStyle(0xffb287, 1 - i * 0.078).fillCircle(x + e.vx * i * 0.045, y + e.vy * i * 0.045, 2);
       g.fillStyle(0xffce79)

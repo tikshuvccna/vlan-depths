@@ -25,7 +25,7 @@ def pos(keys='', n=1):
     assert not result[3],result
     return result
 
-def walk(x, y, jump=False, attack='jwl'):
+def walk(x, y, jump=False, attack='j'):
     dx=x-pos()[0]
     keys=('a' if dx<0 else 'd')+attack+(' ' if jump else '')
     n=round(abs(dx)*32*60/268)
@@ -41,7 +41,7 @@ def walk(x, y, jump=False, attack='jwl'):
 def jump(x,y):
     try: walk(x,y,True)
     except AssertionError:
-        pos('jwl',32)
+        pos('j',32)
         walk(x,y,True)
 
 def wall(y):
@@ -69,7 +69,7 @@ def repair():
 
 def ride(y):
     pos('e')
-    at=pos('jl',94)
+    at=pos('j',94)
     print('ride',at)
     assert at[1]==y
 
@@ -147,16 +147,10 @@ def arena(x,y,num):
     walk(x+1.5,y)
     pos('e')
     pos('',4)
-    walk(x+4.5,y,attack='')
-    for phase in range(3):
-        if num==7:
-            if phase: walk(x+4.5+9*phase,y,attack='')
-            socket(10+10*phase)
-        for _ in range(60):
-            at=pos(' jwl' if num!=6 else 'wl',47)
-            print('battle',num,at)
-            if p.evaluate('__vd.boss.dead||__vd.boss.phase')!=phase: break
-        assert p.evaluate('__vd.boss.dead||__vd.boss.phase')!=phase
+    walk(x+6.5,y,attack='')
+    # The fight itself is checked by tests/bosses.py and tests/fighter.py
+    assert p.evaluate("""()=>{const s=__vd,b=s.boss;for(let n=0;n<9000&&!b.dead;n++){s.inv=9;s.vlan=b.vlan;if(b.state!=='dying'&&n%6===0){const a=b.all[0];b.strike({x:a.x-20,y:a.y-20,w:40,h:40},null,s.vlan,1)}s.update(performance.now(),1000/60)}return b.dead}""")
+    pos('',90)
     assert p.evaluate('__vd.gateOpen')
     walk(x+28.5,y,attack='')
     if num<7:
@@ -310,8 +304,8 @@ with sync_playwright() as pw:
         print('wind',at); assert at[1]==13
         arena(159,13,7)
         pos('e')
-        p.wait_for_selector('.ending')
         p.evaluate('void __vd.game.loop.wake()')
+        p.locator('.finale .skip').click(timeout=9000)
         p.locator('.ending .big').click()
         wait_room('f8')
     if last<8:
@@ -330,11 +324,10 @@ with sync_playwright() as pw:
         walk(x,y)
         socket(v)
         walk(star,y)
-        pos('wl',42)
+        pos('wj ',36);pos('',40)
     assert p.evaluate('__vd.gateOpen')
     walk(58.5,10)
     pos('e')
-    p.wait_for_selector('.ending')
     p.evaluate('void __vd.game.loop.wake()')
     p.locator('.ending .big').click()
     wait_room('lobby')

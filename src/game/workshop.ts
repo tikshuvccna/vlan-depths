@@ -1,6 +1,7 @@
 import { save, store } from './save';
 import { sfx } from '../sfx';
 import { hudRefresh } from './ui';
+import { addMagnet } from './PlayScene';
 
 interface Tier {
   /** The ability flag this purchase turns on. */
@@ -12,18 +13,18 @@ export interface Upgrade {
   id: string;
   icon: string;
   title: string;
+  /** Bought again and again, and never kept. */
+  once?: boolean;
   tiers: Tier[];
 }
-/** One full run earns about 2,000 bits, a third of this shop. Players choose what to buy first. */
+/** One full run earns roughly a third of this shop. Players choose what to buy first. */
 export const upgrades: Upgrade[] = [
   {
     id: 'magnet',
-    icon: '◎',
-    title: 'מגנט ביטים',
-    tiers: [
-      { key: 'magnet', cost: 45, detail: 'מושך ביטים ממרחק כפול בקו ראייה.' },
-      { key: 'magnet2', cost: 140, detail: 'מושך ביטים כמעט מחצי מסך.' },
-    ],
+    icon: '⊃',
+    title: 'מגנט ל־90 שניות',
+    once: true,
+    tiers: [{ key: 'magnet', cost: 30, detail: 'מושך ביטים מרחוק ואז נגמר. אפשר לקנות שוב.' }],
   },
   {
     id: 'swift',
@@ -47,41 +48,47 @@ export const upgrades: Upgrade[] = [
   {
     id: 'range',
     icon: '⟶',
-    title: 'עדשה ארוכה',
+    title: 'להב ארוך',
     tiers: [
-      { key: 'range', cost: 110, detail: 'הירי קדימה מגיע רחוק פי אחד וחצי.' },
-      { key: 'range2', cost: 260, detail: 'הירי קדימה מגיע רחוק פי שניים.' },
+      { key: 'range', cost: 160, detail: 'החרב מגיעה רחוק יותר.' },
+      { key: 'range2', cost: 340, detail: 'החרב מגיעה עוד יותר רחוק.' },
     ],
   },
   {
     id: 'rapid',
     icon: '⁂',
-    title: 'נורה מהירה',
+    title: 'יד מהירה',
     tiers: [
-      { key: 'rapid', cost: 160, detail: 'קצב הירי עולה בערך בחמישית.' },
-      { key: 'rapid2', cost: 380, detail: 'קצב הירי עולה בחצי לעומת הנורה הרגילה.' },
+      { key: 'rapid', cost: 180, detail: 'קצב ההנפות עולה בערך בשביעית.' },
+      { key: 'rapid2', cost: 420, detail: 'קצב ההנפות עולה בערך בשליש.' },
     ],
-  },
-  {
-    id: 'fan',
-    icon: '⋔',
-    title: 'מניפת אור',
-    tiers: [
-      { key: 'fan', cost: 240, detail: 'כל ירייה מוציאה שלוש קרניים.' },
-      { key: 'fan2', cost: 520, detail: 'כל ירייה מוציאה חמש קרניים.' },
-    ],
-  },
-  {
-    id: 'pierce',
-    icon: '⇶',
-    title: 'קרן חודרת',
-    tiers: [{ key: 'pierce', cost: 360, detail: 'הקרן עוברת דרך התקלה הראשונה ופוגעת גם בבאה אחריה.' }],
   },
   {
     id: 'power',
-    icon: '✸',
-    title: 'אלומה חזקה',
-    tiers: [{ key: 'power', cost: 620, detail: 'כל ירייה פוגעת בתקלות רגילות פי שניים.' }],
+    icon: '⚔',
+    title: 'להב מחוזק',
+    tiers: [
+      { key: 'power', cost: 380, detail: 'כל מכה חזקה פי אחד וחצי. שומרים מרגישים רק חלק מזה.' },
+      { key: 'power2', cost: 760, detail: 'כל מכה חזקה פי שניים. נגד שומרים, כמעט פי אחד וחצי.' },
+    ],
+  },
+  {
+    id: 'quick',
+    icon: '♡',
+    title: 'ריפוי מהיר',
+    tiers: [{ key: 'quick', cost: 300, detail: 'מקצר את זמן הריפוי מהפנס בשליש.' }],
+  },
+  {
+    id: 'soul',
+    icon: '◈',
+    title: 'אוסף אור',
+    tiers: [{ key: 'soul', cost: 460, detail: 'כל פגיעה בשומר ממלאת ניצוץ בפנס, במקום כל פגיעה שנייה.' }],
+  },
+  {
+    id: 'wide',
+    icon: '◌',
+    title: 'גל רחב',
+    tiers: [{ key: 'wide', cost: 360, detail: 'גל האור גדול וחזק בשליש.' }],
   },
   {
     id: 'battery',
@@ -106,7 +113,7 @@ export const upgrades: Upgrade[] = [
     icon: '∞',
     title: 'קצב הלב',
     tiers: [
-      { key: 'tempo', cost: 260, detail: 'מאריך את זמן הקומבו ל־4 שניות. כל פגיעה שלישית מרפאה לב.' },
+      { key: 'tempo', cost: 260, detail: 'מאריך את זמן הקומבו ל־4 שניות. כל ניתוק שלישי ברצף מרפא לב.' },
     ],
   },
   {
@@ -172,7 +179,8 @@ export function openWorkshop(done: () => void) {
       buy.onclick = () => {
         if (save.abilities[next.key] || save.coins < next.cost) return;
         save.coins -= next.cost;
-        save.abilities[next.key] = true;
+        if (u.once) addMagnet(90);
+        else save.abilities[next.key] = true;
         if (u.id === 'heart') {
           save.maxHp++;
           save.hp = save.maxHp;

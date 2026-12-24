@@ -8,6 +8,8 @@ import { lightKey, passageOpen, shardCount, letters, letterCount } from './explo
 import { tierOf, upgrades } from './workshop';
 import { CHIPS, chipCount, trialDone } from './trial';
 import { ALBUM, foeSprite } from './foes';
+import { swordHelp } from './sword';
+import { bossesBeaten, completion, playTime } from './progress';
 import { FLOORS, PASSAGES, MEMORIES, TILE, FLOOR_ORDER, type Floor } from '../data/floors';
 import { vlanOfDoor, vlanOfSocket } from '../data/vlans';
 import { LESSONS, LESSON_ORDER } from '../learn/content';
@@ -147,14 +149,14 @@ export function openPause(back: () => void, fl: Floor, travel: (id: string) => v
     ...upgrades.filter(tierOf).map((u) => u.icon + ' ' + u.title + (u.tiers.length > 1 ? ' · דרגה ' + tierOf(u) : '')),
     save.abilities.twin && 'דאש תאום · זינוק נוסף מיד אחרי הדאש',
     save.abilities.capacitor && 'קבל לילה · טעינה מלאה בניתוק',
-    save.abilities.focus && 'מיקוד · ירי מהיר',
+    save.abilities.focus && 'מיקוד · חרב מהירה',
     save.abilities.armor && 'מעטפת נחושת · חסינות מוארכת',
-    save.abilities.reach && 'תהודה · פינג ארוך',
+    save.abilities.reach && 'תהודה · חרב ארוכה',
     save.abilities.sunrise && 'לב השחר · לב נוסף',
     save.abilities.aegis && 'מגן קשת · חסימה אחת בכל חדר',
     save.abilities.wings && '✦ כנפי קשת · קפיצה כפולה',
     save.abilities.flare && '☄ שובל שביט · דאש התקפי',
-    save.abilities.bloom && '❀ פריחת אור · ריפוי בפינג טעון',
+    save.abilities.bloom && '❀ פריחת אור · ריפוי מהיר',
   ].filter(Boolean);
   if (powers.length) L.append(el('b', '', 'כוחות הפנס'), ...powers.map((t) => el('div', 'ldone', String(t))));
   L.append(el('div', '', 'שיא קומבו ×' + (save.best.combo ?? 0) + ' · רסיסי זיכרון ' + shardCount() + '/3 · שבבים ' + chipCount() + '/5'));
@@ -362,14 +364,16 @@ export function openHelp(back: () => void): void {
   [
     `${keyName('left')} ${keyName('right')}: ריצה. ${keyName('jump')}: קפיצה (החזיקו לקפיצה גבוהה). אפשר לשנות מקשים בהגדרות.`,
     'היצמדו לקיר באוויר כדי להאט את הנפילה. לחצו שוב על קפיצה כדי לזנק ממנו אל הקיר השני.',
-    `${keyName('shoot')}: ירי קדימה. החזיקו ${keyName('up')} וירו כדי לירות למעלה, גם באוויר.`,
+    swordHelp(),
+    `${keyName('focus')}: כשהפנס מלא, לחיצה קצרה משחררת גל אור. החזקה בעמידה מרפאה לב. פגיעות, ביטים וכדורי אנרגיה ממלאים אותו.`,
+    'שומר שסופג הרבה מכות ברצף נופל לרגע. זה הזמן להכות או לרפא. לכל התקפה שלו יש תנועת הכנה משלה.',
     'פגעו בכוכבים כדי לחשוף חדרים נסתרים. רמזים מחכים ביומן החקירה.',
-    'הפעילו פינג תוך כדי דאש כדי לשחרר גל אור מיד, גם כשהפנס ריק.',
+    'הנפה תוך כדי דאש מגיעה רחוק יותר ופוגעת פי אחד וחצי. מכה למטה ניתזת גם מקוצים ומפנסים מרחפים.',
     'פגעו באויבים ברצף תוך 2.6 שניות. כל פגיעה שלישית מוסיפה 3 ביטים ומרעננת את הדאש. פגיעה בכם שוברת את הקומבו.',
     'חפשו את הדוכן עם הגגון המפוספס ולחצו שימוש כדי להוציא ביטים על כוחות קבועים.',
-    `החזיקו ${keyName('ping')} לפינג חוזר. עם שלושה ניצוצות בפנס, הפינג הבא ישחרר גל אור מסביבכם.`,
+    'מגנט הביטים זמני: הוא מחכה בקומות, ונמכר גם בסדנה.',
     `${keyName('dash')}: דאש. אפשר לחמוק דרך תקלות וכדורי אנרגיה, או לנתר מראש של תקלה.`,
-    'קרנף משוריין נתקע בקיר ונחשף. התאום המרושע נחשף בפינג קרוב. כשסרטן נוחת, היו באוויר.',
+    'קרנף משוריין נתקע בקיר ונחשף. התאום המרושע נחשף במכת חרב. שומר חומת האש חסום מלפנים, הכו מלמעלה או מאחור. כשסרטן נוחת, היו באוויר.',
     'כל ניתוק שישי מפיל לב אם נפגעתם. מוצאים שבבים לפנס בחדרי הניסיון. הסברים על כל תקלה נמצאים באלבום.',
     'אספו ביטים ונתקו תקלות לטעינת הפנס. חפשו קלפים במעברים הגבוהים כדי לפתוח כוחות קבועים.',
     `${keyName('use')}: שימוש (שקע שמירה, טרמינל, שער, פורט צבע). ${keyName('map')}: מפה. Esc: תפריט.`,
@@ -385,7 +389,7 @@ function openJournal(back: () => void) {
   b.append(el('h2', '', 'יומן החקירה · ' + shardCount() + '/3'));
   b.append(el('p', 'tag', 'אספו שלושה רסיסי זיכרון כדי לזכות במגן של קשת. הוא סופג פגיעה אחת בכל כניסה לחדר.'));
   const hints: Record<string, string> = {
-    lobby: 'חפשו כוכב מעל השלט ליד קשת. עמדו תחתיו וירו למעלה.',
+    lobby: 'חפשו כוכב מעל השלט ליד קשת. קפצו תחתיו והכו למעלה.',
     f1: 'חפשו אור זהוב מעבר לשקע השמירה השני.',
     f2: 'בין הדלת הירוקה לתכלת מסתתר כוכב מעל שלושה ביטים.',
   };
@@ -608,7 +612,7 @@ export function openEnding(bonus: boolean, travel: (id: string) => void) {
   portrait.alt = 'קשת';
   b.append(
     portrait,
-    el('h2', '', bonus ? 'שומרי המגדל' : 'האור חזר לעיר'),
+    el('h2', '', bonus ? 'הסוף האמיתי · שומרי המגדל' : 'סוף · האור חזר לעיר'),
     el(
       'p',
       'tag',
@@ -623,12 +627,16 @@ export function openEnding(bonus: boolean, travel: (id: string) => void) {
         '/6 שיעורים · ' +
         save.cards.length +
         '/8 קלפים · ' +
+        bossesBeaten() +
+        '/7 שומרים · ' +
         shardCount() +
         '/3 רסיסים · ' +
         chipCount() +
         '/5 שבבים · שיא קומבו ×' +
         (save.best.combo ?? 0),
     ),
+    el('p', 'percent', completion() + '%'),
+    el('p', 'small', 'זמן משחק: ' + playTime() + ' · נרדמתם ' + (save.best.sleeps ?? 0) + ' פעמים. ב־100% המגדל כולו שלכם.'),
     el('p', 'small', CREDITS),
   );
   if (letterCount() === 5) {

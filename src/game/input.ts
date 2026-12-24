@@ -1,13 +1,14 @@
 /** Keyboard and touch input in one place. `held` is continuous, `pressed` is true for one frame after a press. */
 import { save, store } from './save';
 
-export type Key = 'left' | 'right' | 'up' | 'jump' | 'shoot' | 'ping' | 'dash' | 'use' | 'map' | 'menu';
+export type Key = 'left' | 'right' | 'up' | 'down' | 'jump' | 'ping' | 'focus' | 'dash' | 'use' | 'map' | 'menu';
 const held: Record<Key, boolean> = {
   left: false,
   right: false,
   up: false,
+  down: false,
   jump: false,
-  shoot: false,
+  focus: false,
   ping: false,
   dash: false,
   use: false,
@@ -21,9 +22,10 @@ export const ACTIONS: [Key, string][] = [
   ['left', 'שמאלה'],
   ['right', 'ימינה'],
   ['up', 'כיוון למעלה'],
+  ['down', 'כיוון למטה'],
   ['jump', 'קפיצה'],
-  ['shoot', 'ירי'],
-  ['ping', 'פינג'],
+  ['ping', 'חרב'],
+  ['focus', 'אור וריפוי'],
   ['dash', 'דאש'],
   ['use', 'שימוש'],
   ['map', 'מפה'],
@@ -33,11 +35,12 @@ const DEFAULTS: Record<string, string[]> = {
   left: ['ArrowLeft', 'KeyA'],
   right: ['ArrowRight', 'KeyD'],
   up: ['ArrowUp', 'KeyW'],
+  down: ['ArrowDown', 'KeyS'],
   jump: ['Space'],
-  shoot: ['KeyL', 'KeyC'],
+  focus: ['KeyL', 'KeyC'],
   ping: ['KeyJ', 'KeyZ'],
   dash: ['KeyK', 'Shift', 'KeyX'],
-  use: ['KeyE', 'Enter', 'ArrowDown', 'KeyS'],
+  use: ['KeyE', 'Enter'],
   map: ['KeyM'],
 };
 export function keysOf(k: Key): string[] {
