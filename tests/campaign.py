@@ -2,14 +2,11 @@
 The courier is shielded here: this checks that every route can be walked, not how hard the fights are.
 Set CHAPTER to start later and LAST to stop early, so chapters can run side by side."""
 import os
-import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 url = os.getenv('GAME_URL', 'http://localhost:5215/')
-bank = (Path(__file__).parents[1]/'src/learn/bank.ts').read_text(encoding='utf8')
-answers = list(map(int,re.findall(r'correct["\']?\s*:\s*(\d+)',bank)))
-assert len(answers)==40
+bot = (Path(__file__).parent/'lab_bot.js').read_text(encoding='utf8')
 errors=[]
 
 def pos(keys='', n=1):
@@ -77,26 +74,8 @@ def lesson(i):
     walk(9.5,pos()[1])
     assert p.evaluate('__vd.isSolid(12,5)')
     pos('e')
-    checks=[[1,0,2],[1,0,2],[1,2,0],[0,1,2],[1,0,2]]
-    p.evaluate("""answers=>{
-      const click=(s,i=0)=>document.querySelectorAll('.lesson '+s)[i].click()
-      for(const idx of answers){
-        click('.opt',idx)
-        click('.checkbox .slot.big')
-      }
-      click('.kbody > .slot.big')
-      for(let level=0;level<3;level++){
-        click('.glevel',level)
-        for(let n=0;n<8;n++){
-          document.querySelectorAll('.labControl:not(:disabled)').forEach(b=>b.click())
-          click('.gamehost .slot.big')
-          if(!document.querySelector('.labControl:not(:disabled)'))break
-        }
-        click('.gamehost .slot.big')
-      }
-      if(document.querySelectorAll('.glevel.done').length!==3)throw Error('lab')
-      click('.kbody > .slot.big')
-    }""",checks[i]+answers[8*i:8*i+8])
+    p.evaluate(bot)
+    print(p.evaluate('id=>labBot.all(id)',f'l{i+31}'))
     assert not p.evaluate('__vd.isSolid(12,5)')
     print('lesson',i+31,'all medals')
 

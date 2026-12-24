@@ -3,8 +3,7 @@
  * lessons in quiz-games. Each step teaches first (short text, key-idea box, interactive picture) and then checks.
  */
 export interface Check { q: string; options: string[]; correct: number; explain: string }
-export type WidgetId = 'flat' | 'colors' | 'cli30a' | 'cli30b' | 'none';
-export interface Step { title: string; text: string[]; bullets?: string[]; widget: WidgetId; check: Check }
+export interface Step { title: string; text: string[]; bullets?: string[]; widget: string; check: Check }
 export interface Lesson { id: string; num: number; title: string; gameName: string; floorTitle: string; steps: Step[]; quiz: Check[]; pass: number }
 
 import {chapters} from './chapters';
@@ -36,7 +35,7 @@ export const LESSONS: Record<string, Lesson> = {
       },
       {
         title: 'מספרים וסוגים',
-        text: ['לכל VLAN יש מספר. VLAN 1 היא ברירת המחדל: בהתחלה כל הפורטים בה, ואי אפשר למחוק אותה. הטווח הרגיל הוא 1 עד 1005 (המספרים 1002 עד 1005 שמורים), והטווח המורחב הוא 1006 עד 4094.', 'סוגים: Default (VLAN 1), Data (משתמשים), Management (ניהול המכשירים), Native (בלי תג, יילמד בשיעור הבא) ו-Voice (טלפוניה).'],
+        text: ['לכל VLAN יש מספר. VLAN 1 היא ברירת המחדל: בהתחלה כל הפורטים בה, ואי אפשר למחוק אותה. הטווח הרגיל הוא 1 עד 1005 (המספרים 1002 עד 1005 שמורים), והטווח המורחב הוא 1006 עד 4094.', 'סוגים: Default (VLAN 1), Data (משתמשים), Management (ניהול המכשירים), Native (עובר בלי תג, שיעור 31) ו-Voice (טלפוניה).'],
         bullets: ['VLAN 1 = ברירת מחדל, אי אפשר למחוק', 'טווח רגיל 1-1005, מורחב 1006-4094', 'סוגים: Default, Data, Management, Native, Voice'],
         widget: 'none',
         check: { q: 'איזה מספר הוא VLAN ברירת המחדל?', options: ['0', '1', '10', '4094'], correct: 1, explain: 'VLAN 1 היא ברירת המחדל, וכל הפורטים בה מההתחלה.' },
@@ -50,7 +49,7 @@ export const LESSONS: Record<string, Lesson> = {
       },
       {
         title: 'בודקים, משנים ומוחקים',
-        text: ['show vlan brief מראה כל VLAN ואילו פורטים בה. כדי להעביר פורט, פשוט משייכים אותו שוב ל-VLAN אחרת. מחיקת VLAN (no vlan 10) לא מחזירה את הפורטים ל-VLAN 1: הם נשארים בלי VLAN ופעילים רק אחרי ששיבצתם אותם מחדש.', 'תקשורת בין שני מחשבים באותה VLAN עוברת במתג. בין VLANים שונות צריך נתב (השיעור הבא).'],
+        text: ['show vlan brief מראה כל VLAN ואילו פורטים בה. כדי להעביר פורט, פשוט משייכים אותו שוב ל-VLAN אחרת. מחיקת VLAN (no vlan 10) לא מחזירה את הפורטים ל-VLAN 1: הם נשארים בלי VLAN ולא עובדים עד שמשייכים אותם מחדש.', 'תקשורת בין שני מחשבים באותה VLAN עוברת במתג. בין VLANים שונות צריך נתב (שיעור 32).'],
         bullets: ['show vlan brief = מי בכל VLAN', 'מחיקת VLAN משאירה את הפורטים בלי VLAN פעילה', 'בין VLANים שונות צריך נתב'],
         widget: 'cli30b',
         check: { q: 'איזו פקודה מציגה את ה-VLANים והפורטים בכל אחת?', options: ['show vlan brief', 'show ip route', 'show running-config only'], correct: 0, explain: 'show vlan brief מציגה כל VLAN, שמה והפורטים שלה.' },
@@ -65,6 +64,10 @@ export const LESSONS: Record<string, Lesson> = {
       { q: 'מחשבים באותה VLAN צריכים נתב כדי לדבר ביניהם?', options: ['כן, תמיד', 'לא, המתג מעביר ביניהם', 'רק בשעות עומס'], correct: 1, explain: 'באותה VLAN המתג מעביר. נתב נדרש בין VLANים.' },
       { q: 'מה קורה לפורטים של VLAN שנמחקה?', options: ['הם חוזרים אוטומטית ל-VLAN 1', 'הם נשארים בלי VLAN פעילה עד שמשייכים אותם', 'הם מכבים את המתג'], correct: 1, explain: 'הפורטים נשארים לא פעילים עד שמשייכים אותם מחדש.' },
       { q: 'איזה יתרון אינו של VLAN?', options: ['פחות Broadcast בכל רשת', 'חיבור מהיר יותר מכבל סיב', 'הפרדה בין קבוצות'], correct: 1, explain: 'VLAN לא משפרת את מהירות הכבל.' },
+      { q: 'איזו פקודה נכנסת לכמה פורטים בבת אחת?', options: ['interface vlan 2', 'interface range fa0/2 - 3', 'show vlan brief'], correct: 1, explain: 'interface range מגדיר קבוצת פורטים יחד.' },
+      { q: 'לאיזה סוג VLAN שייכים טלפוני הרשת?', options: ['Native', 'Default', 'Voice'], correct: 2, explain: 'Voice VLAN מיועד לטלפוניה.' },
+      { q: 'איזה מספר אפשר לתת ל-VLAN חדש?', options: ['1', '1002', '40'], correct: 2, explain: 'VLAN 1 כבר קיים, ו-1002 שמור.' },
+      { q: 'למה VLAN משפר ביצועים?', options: ['כי הכבל ארוך יותר', 'כי אזורי ה-Broadcast קטנים יותר', 'כי אין יותר מתג'], correct: 1, explain: 'פחות מחשבים מקבלים כל Broadcast.' },
     ],
   },
 };

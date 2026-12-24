@@ -1,15 +1,18 @@
 /** Mini-games of the lessons. Each has three levels. `playGame` returns a stop function (timers are cleared when the sheet closes). */
-import {playLab} from './labs';
+import { channelGame } from './play/channels';
+import { detectiveGame } from './play/detective';
+import { guardGame } from './play/guard';
+import { homesGame } from './play/homes';
+import { trunkGame } from './play/trunk';
+import type { GameResult, MiniGame } from './play/types';
 import { sfx } from '../sfx';
 import { vlanById } from '../data/vlans';
-export interface GameResult { won: boolean; score: number; goal: number; mistakes: number }
 export const LEVELS = [
   { name: 'קל', prize: 'פתיחת מעבר' },
   { name: 'בינוני', prize: 'לב נוסף' },
   { name: 'קשה', prize: 'מדליית זהב' },
 ];
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-const rnd = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
 const shuffle = <T,>(a: T[]): T[] => a.map((v) => [Math.random(), v] as const).sort((x, y) => x[0] - y[0]).map((p) => p[1]);
 
 // ---------- lesson 30: paint the floor ----------
@@ -34,16 +37,25 @@ function makeRound(level: number): Round {
   if (level === 2) round.create = { options: shuffle([...used, 1, 1002, 4095]), valid: used };
   return round;
 }
+const GAMES: Record<string, MiniGame> = { l30: paintGame, l31: trunkGame, l32: detectiveGame, l33: guardGame, l34: channelGame, l35: homesGame };
+/** What each level of a game adds, shown on the level list. */
+export const LEVEL_NOTES: Record<string, [string, string, string]> = {
+  l30: ['שני VLANים, סבב אחד', 'שלושה VLANים, שלושה סבבים', 'גם יוצרים את ה-VLANים, עם שעון'],
+  l31: ['מוסיפים תג, מוציאים תג או חוסמים', 'מהר יותר, וגם מסגרות שמגיעות מה-Trunk', 'ההגדרה משתנה ארבע פעמים'],
+  l32: ['תקלה אחת, ורואים איפה ה-ping נעצר', 'שבע תקלות אפשריות, ארבע בדיקות לכל תיק', 'שתי תקלות יחד, עם שעון'],
+  l33: ['שישה פורטים, תוקף אחד', 'טלפונים עם מחשב, ועובדים שזזים', 'מצלמות שאסור לכבות, וקצב מהיר'],
+  l34: ['ארבע נקודות גישה, ערוצים 1, 6, 11', 'שכנים קבועים וערוצים מטעים', 'שני תדרים ומכשירים ישנים וחדשים'],
+  l35: ['שם, הצפנה וסיסמאות', 'גם ערוץ, תאימות ו-DHCP', 'גם הפניית פורט, DMZ וניהול מרחוק, עם שעון'],
+};
 export function playGame(lessonId: string, level: number, host: HTMLElement, done: (r: GameResult) => void): () => void {
-  if (lessonId === 'l30') return paintGame(level, host, done);
-  return playLab(lessonId,level,host,done);
+  return GAMES[lessonId](level, host, done);
 }
 function paintGame(level: number, host: HTMLElement, done: (r: GameResult) => void): () => void {
   const rounds = level === 0 ? 1 : 3, maxMiss = level === 0 ? 3 : level === 1 ? 3 : 2, timeLimit = level === 2 ? 150 : 0;
   let r = 0, miss = 0, over = false, left = timeLimit, tm: number | undefined, round = makeRound(level), assign: Record<number, number> = {}, active = 10, created = new Set<number>();
   host.textContent = '';
   const top = el('div', 'ghead'), body = el('div', 'gbody'); host.append(top, body);
-  const finish = (won: boolean) => { if (over) return; over = true; if (tm) clearInterval(tm); body.textContent = ''; top.textContent = ''; body.append(el('h3', 'stitle', won ? 'הקומה צבועה!' : 'לא הפעם'), el('p', 'stext', won ? 'כל הפורטים במקום הנכון. אפשר לקחת פרס.' : 'ננסה שוב. כל ניסיון מתחיל מחדש.')); sfx[won ? 'win' : 'nope'](); done({ won, score: won ? rounds : r, goal: rounds, mistakes: miss }); };
+  const finish = (won: boolean) => { if (over) return; over = true; if (tm) clearInterval(tm); body.textContent = ''; top.textContent = ''; body.append(el('div', 'bigicon', won ? '🏆' : '🔧'), el('h3', 'stitle', won ? 'הקומה צבועה!' : 'לא הפעם'), el('p', 'stext', won ? 'כל הפורטים במקום הנכון. אפשר לקחת פרס.' : 'ננסה שוב. כל ניסיון מתחיל מחדש.')); sfx[won ? 'win' : 'nope'](); done({ won, score: won ? rounds : r, goal: rounds, mistakes: miss }); };
   const head = () => { top.textContent = ''; top.append(el('span', '', 'סבב ' + (r + 1) + '/' + rounds), el('span', '', 'טעויות ' + miss + '/' + maxMiss), ...(timeLimit ? [el('span', left < 30 ? 'warn' : '', 'זמן ' + left)] : [])); };
   if (timeLimit) tm = window.setInterval(() => { left--; head(); if (left <= 0) finish(false); }, 1000);
   const nextRound = () => { r++; if (r >= rounds) return finish(true); round = makeRound(level); assign = {}; created = new Set(); startRound(); };
@@ -98,4 +110,3 @@ function paintGame(level: number, host: HTMLElement, done: (r: GameResult) => vo
   startRound();
   return () => { over = true; if (tm) clearInterval(tm); };
 }
-void rnd;

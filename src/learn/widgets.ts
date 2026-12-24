@@ -1,6 +1,6 @@
-import type { WidgetId } from './content';
+import { practice, SIMS } from './sims';
 import { sfx } from '../sfx';
-import { VLANS, vlanById } from '../data/vlans';
+import { vlanById } from '../data/vlans';
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
 /** Six computers on a switch: press "broadcast" and watch who hears it. With colours on, only the same VLAN hears. */
@@ -32,41 +32,30 @@ function flatSwitch(host: HTMLElement, coloured: boolean): void {
   draw();
 }
 
-interface Cmd { c: string; out: string[] }
-function cli(host: HTMLElement, cmds: Cmd[], prompt0 = 'Switch#'): void {
-  const box = el('div', 'wcli'); host.append(box);
-  const term = el('div', 'cterm'); term.dir = 'ltr';
-  const bar = el('div', 'wcmds'); bar.dir = 'ltr';
-  let n = 0;
-  const line = (t: string, cls = '') => { const d = el('div', cls, t); term.append(d); term.scrollTop = term.scrollHeight; };
-  line(prompt0);
-  const paint = () => {
-    bar.textContent = '';
-    const c = cmds[n];
-    if (!c) { const r = el('button', 'slot', 'מההתחלה'); r.type = 'button'; r.onclick = () => { n = 0; term.textContent = ''; line(prompt0); paint(); }; bar.append(r); return; }
-    const b = el('button', 'wcmd', c.c); b.type = 'button';
-    b.onclick = () => { sfx.click(); line('> ' + c.c, 'cmdline'); c.out.forEach((o) => line(o)); n++; paint(); };
-    bar.append(b);
-  };
-  paint(); box.append(term, bar);
-}
-export function mountWidget(id: WidgetId, host: HTMLElement): void {
+const C = 'Switch(config)#', V = 'Switch(config-vlan)#', I = 'Switch(config-if)#', R = 'Switch(config-if-range)#';
+const own: Record<string, (host: HTMLElement) => void> = {
+  flat: (h) => flatSwitch(h, false),
+  colors: (h) => flatSwitch(h, true),
+  cli30a: practice([
+    { p: C, c: 'vlan 10', why: 'נוצר VLAN 10.' },
+    { p: V, c: 'name Managers', why: 'נתנו לו שם.' },
+    { p: V, c: 'interface fa0/1', why: 'נכנסנו לפורט.' },
+    { p: I, c: 'switchport mode access', why: 'הפורט הוא פורט גישה.' },
+    { p: I, c: 'switchport access vlan 10', why: 'פורט Fa0/1 שייך עכשיו ל-VLAN 10.' },
+    { p: I, c: 'interface range fa0/2 - 3', why: 'כמה פורטים בבת אחת.' },
+    { p: R, c: 'switchport access vlan 10', why: 'גם Fa0/2 ו-Fa0/3 ב-VLAN 10.' },
+  ]),
+  cli30b: practice([
+    { p: 'Switch#', c: 'show vlan brief', out: ['VLAN Name        Status  Ports', '1    default     active  Fa0/4, Fa0/5, ...', '10   Managers    active  Fa0/1, Fa0/2, Fa0/3'], why: 'רואים מי בכל VLAN.' },
+    { p: 'Switch#', c: 'configure terminal', why: 'עוברים להגדרות.' },
+    { p: C, c: 'interface fa0/3', why: 'הפורט שרוצים להעביר.' },
+    { p: I, c: 'switchport access vlan 1', why: 'הפורט הועבר ל-VLAN 1.' },
+    { p: I, c: 'exit', why: 'חזרנו להגדרות הכלליות.' },
+    { p: C, c: 'no vlan 10', why: 'VLAN 10 נמחק. הפורטים Fa0/1 ו-Fa0/2 נשארו בלי VLAN פעיל עד שמשייכים אותם מחדש.' },
+  ]),
+};
+/** Draws the interactive picture of a step. `none` leaves the space empty. */
+export function mountWidget(id: string, host: HTMLElement): void {
   host.textContent = '';
-  if (id === 'flat') flatSwitch(host, false);
-  else if (id === 'colors') flatSwitch(host, true);
-  else if (id === 'cli30a') cli(host, [
-    { c: 'vlan 10', out: ['Switch(config-vlan)#'] },
-    { c: 'name Managers', out: ['Switch(config-vlan)#'] },
-    { c: 'interface fastethernet0/1', out: ['Switch(config-if)#'] },
-    { c: 'switchport mode access', out: ['Switch(config-if)#'] },
-    { c: 'switchport access vlan 10', out: ['Switch(config-if)#', 'פורט 0/1 שייך עכשיו ל-VLAN 10'] },
-    { c: 'interface range fastethernet0/2-3', out: ['Switch(config-if-range)#', 'אפשר להגדיר כמה פורטים בבת אחת'] },
-  ], 'Switch(config)#');
-  else if (id === 'cli30b') cli(host, [
-    { c: 'show vlan brief', out: ['VLAN Name        Status  Ports', '1    default     active  Fa0/4-24', '10   Managers    active  Fa0/1-3', '1002 fddi-default act/unsup', '1005 trnet-default act/unsup'] },
-    { c: 'interface fastethernet0/3', out: ['Switch(config-if)#'] },
-    { c: 'switchport access vlan 1', out: ['Switch(config-if)#', 'הפורט הועבר חזרה ל-VLAN 1'] },
-    { c: 'no vlan 10', out: ['VLAN 10 נמחקה. פורטים 0/1-2 נשארו בלי VLAN פעילה עד שמשייכים אותם מחדש'] },
-  ]);
-  void VLANS;
+  (own[id] ?? SIMS[id])?.(host);
 }

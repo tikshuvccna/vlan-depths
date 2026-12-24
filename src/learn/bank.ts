@@ -1,4 +1,4 @@
-// Selected classroom review questions from the local unit 9 and 10 quizzes.
+// Question pools for lessons 31-35, from the unit 9 and 10 quizzes. Each attempt draws eight. Everything asked is taught in the lesson.
 import type { Check } from './content';
 export const bank: Record<number, Check[]> = {
   '31': [
@@ -6,7 +6,7 @@ export const bank: Record<number, Check[]> = {
       q: 'מה מעביר פורט Trunk?',
       options: ['VLAN אחד בלבד', 'הרבה VLANים בכבל אחד', 'רק את VLAN 1', 'רק את תעבורת הניהול'],
       correct: 1,
-      explain: 'הקישור מעביר רשתות מורשות. בתרגיל ה־Native עובר בלי תג.',
+      explain: 'Trunk מעביר את כל ה-VLANים המורשים. ה-Native עובר בלי תג.',
     },
     {
       q: 'איך נקרא התקן לתיוג VLAN ב-Trunk?',
@@ -54,6 +54,42 @@ export const bank: Record<number, Check[]> = {
       options: ['show vtp status', 'show vlan brief', 'show interfaces trunk', 'show vtp domain'],
       correct: 0,
       explain: 'show vtp status: מצב, דומיין ומספר גרסה.',
+    },
+    {
+      q: 'צד אחד trunk והצד השני dynamic auto. מה יקרה?',
+      options: ['ייווצר Trunk', 'לא ייווצר Trunk', 'שני הפורטים ייכבו', 'רק VLAN 1 יעבור'],
+      correct: 0,
+      explain: 'auto מסכים כשהצד השני מבקש Trunk.',
+    },
+    {
+      q: 'מה מצב ברירת המחדל של פורט במתג 2960?',
+      options: ['access', 'trunk', 'dynamic auto', 'dynamic desirable'],
+      correct: 2,
+      explain: 'dynamic auto. לכן מגדירים כל פורט ידנית.',
+    },
+    {
+      q: 'מה צריך כדי ש-VTP יעבוד בין שני מתגים?',
+      options: ['אותו hostname', 'כבל קונסול ביניהם', 'Trunk ואותו Domain', 'כתובת IP לכל פורט'],
+      correct: 2,
+      explain: 'הפרסומים עוברים ב-Trunk, ורק בתוך אותו Domain.',
+    },
+    {
+      q: 'מה עושה מתג VTP Transparent עם פרסום שהוא מקבל?',
+      options: ['מעביר הלאה ולא משנה את עצמו', 'מעדכן את הרשימה שלו', 'מוחק את ה-VLANים שלו', 'הופך ל-Server'],
+      correct: 0,
+      explain: 'הוא שקוף: מעביר בלבד.',
+    },
+    {
+      q: 'Revision הוא 7. בשרת נוצר VLAN אחד. מה המספר עכשיו?',
+      options: ['6', '7', '8', '0'],
+      correct: 2,
+      explain: 'כל שינוי מעלה את מספר הגרסה באחד.',
+    },
+    {
+      q: 'ב-Trunk כתוב allowed vlan 10,20. מה קורה למסגרת של VLAN 30?',
+      options: ['היא לא עוברת', 'היא עוברת עם תג 30', 'היא עוברת בלי תג', 'היא הופכת ל-VLAN 10'],
+      correct: 0,
+      explain: 'רק VLANים ברשימה עוברים.',
     },
   ],
   '32': [
@@ -104,6 +140,42 @@ export const bank: Record<number, Check[]> = {
       options: ['מתג נוסף שכבה 2', 'רכזת בכל קומה', 'מתג שכבה 3', 'כבל מוצלב בין מתגים'],
       correct: 2,
       explain: 'מתג שכבה 3 מנתב בעצמו, בין ממשקי SVI. בתוכנית לומדים את נתב על מקל.',
+    },
+    {
+      q: 'מחשב ב-VLAN 10 עם הכתובת 192.168.10.11/24. מה יכול להיות השער שלו?',
+      options: ['192.168.20.1', '192.168.10.255', '192.168.10.1', '127.0.0.1'],
+      correct: 2,
+      explain: 'השער ברשת של המחשב. 192.168.10.255 היא כתובת השידור.',
+    },
+    {
+      q: 'איפה מגדירים את כתובת השער של VLAN 10 בנתב על מקל?',
+      options: ['בממשק הפיזי G0/0', 'בתת-הממשק G0/0.10', 'בפורט המתג', 'בפקודת hostname'],
+      correct: 1,
+      explain: 'לכל תת-ממשק כתובת משלו.',
+    },
+    {
+      q: 'נתב על מקל עם VLAN 10 ו-20. כמה רשתות מחוברות (C) יופיעו ב-show ip route?',
+      options: ['0', '1', '2', '20'],
+      correct: 2,
+      explain: 'רשת אחת לכל תת-ממשק.',
+    },
+    {
+      q: 'הכול מוגדר בנתב, ובפורט המתג לנתב כתוב dynamic auto. אין ping. למה?',
+      options: ['הפורט לא הפך ל-Trunk', 'חסר SSID', 'הכבל קצר מדי', 'VTP כבוי'],
+      correct: 0,
+      explain: 'הנתב לא מדבר DTP, ולכן אף אחד לא מבקש Trunk.',
+    },
+    {
+      q: 'איזו בדיקה עושים במתג?',
+      options: ['show ip route', 'show interfaces trunk', 'ipconfig', 'show ip interface brief של הנתב'],
+      correct: 1,
+      explain: 'במתג בודקים Trunk ו-VLANים. בנתב בודקים ממשקים וטבלת ניתוב.',
+    },
+    {
+      q: 'מה מפעיל ניתוב במתג שכבה 3?',
+      options: ['ip routing', 'vtp mode server', 'switchport mode trunk', 'no shutdown'],
+      correct: 0,
+      explain: 'ip routing, וכתובת לכל interface vlan.',
     },
   ],
   '33': [
@@ -165,6 +237,42 @@ export const bank: Record<number, Check[]> = {
       correct: 3,
       explain: 'restrict זורק את המסגרת, סופר את ההפרה ושולח הודעה. הפורט נשאר דלוק.',
     },
+    {
+      q: 'מה המטרה של התקפת הצפת MAC?',
+      options: ['לנחש את סיסמת המתג', 'למלא את טבלת ה-MAC', 'לכבות את החשמל', 'לשנות כתובת IP'],
+      correct: 1,
+      explain: 'כשהטבלה מלאה המתג מציף, והתוקף רואה מידע של אחרים.',
+    },
+    {
+      q: 'אחרי הצפת MAC המתג מתנהג כמו...',
+      options: ['שרת DHCP', 'נתב', 'רכזת', 'חומת אש'],
+      correct: 2,
+      explain: 'רכזת שולחת הכול לכולם.',
+    },
+    {
+      q: 'כמה כתובות MAC מותרות ב-Port Security כברירת מחדל?',
+      options: ['1', '2', '10', 'ללא הגבלה'],
+      correct: 0,
+      explain: 'maximum הוא 1 עד שמשנים אותו.',
+    },
+    {
+      q: 'טלפון IP מחובר לפורט ומחשב מחובר אליו. איזה maximum מתאים?',
+      options: ['0', '1', '2', '24'],
+      correct: 2,
+      explain: 'שני מכשירים, שתי כתובות.',
+    },
+    {
+      q: 'הקלדתם switchport port-security וקיבלתם is a dynamic port. מה חסר?',
+      options: ['no shutdown', 'switchport mode access', 'vlan 1', 'enable secret'],
+      correct: 1,
+      explain: 'הפורט צריך מצב קבוע.',
+    },
+    {
+      q: 'במצלמת אבטחה אסור שהפורט ייכבה, אבל רוצים לדעת על הפרות. איזה מצב?',
+      options: ['shutdown', 'restrict', 'protect', 'trunk'],
+      correct: 1,
+      explain: 'restrict זורק ומודיע, והפורט ממשיך לעבוד.',
+    },
   ],
   '34': [
     {
@@ -215,6 +323,48 @@ export const bank: Record<number, Check[]> = {
       correct: 2,
       explain: 'Enterprise: זיהוי לכל משתמש מול שרת (EAP). Personal: סיסמה אחת משותפת.',
     },
+    {
+      q: 'איזה תקן עובד רק ב-5 GHz?',
+      options: ['802.11b', '802.11g', '802.11ac', '802.11n'],
+      correct: 2,
+      explain: 'ac הוא 5 GHz בלבד. b ו-g ב-2.4, ו-n בשניהם.',
+    },
+    {
+      q: 'רשת סלולרית היא דוגמה ל...',
+      options: ['WPAN', 'WLAN', 'WWAN', 'LAN'],
+      correct: 2,
+      explain: 'רשת אלחוטית לשטח רחב.',
+    },
+    {
+      q: 'מי כותב את תקן 802.11?',
+      options: ['IEEE', 'Wi-Fi Alliance', 'ITU', 'יצרן הנתב'],
+      correct: 0,
+      explain: 'IEEE כותב, Wi-Fi Alliance בודק תאימות ו-ITU מתאם תדרים.',
+    },
+    {
+      q: 'SSID מוסתר. האם תוקף יכול לגלות את השם?',
+      options: ['לא, אף פעם', 'כן, השם עובר בשידורים', 'רק בכבל', 'רק בלילה'],
+      correct: 1,
+      explain: 'הסתרת השם אינה הצפנה.',
+    },
+    {
+      q: 'באיזו הצפנה משתמש WPA2?',
+      options: ['TKIP', 'WEP', 'AES', 'ACK'],
+      correct: 2,
+      explain: 'AES. TKIP שייך ל-WPA.',
+    },
+    {
+      q: 'איזו אנטנה משדרת לכל הכיוונים?',
+      options: ['Directional', 'Omnidirectional', 'MAC', 'Trunk'],
+      correct: 1,
+      explain: 'Omni = לכל הכיוונים.',
+    },
+    {
+      q: 'מה עושה מחשב כשלא חזר ACK?',
+      options: ['שולח שוב', 'משנה ערוץ מיד', 'מתנתק לתמיד', 'מוחק את ה-SSID'],
+      correct: 0,
+      explain: 'בלי אישור המסגרת נחשבת אבודה.',
+    },
   ],
   '35': [
     {
@@ -264,6 +414,48 @@ export const bank: Record<number, Check[]> = {
       options: ['אין צורך בנתב בכלל', 'כל הפורטים פתוחים תמיד', 'הנתב זוכר (NAT)', 'בגלל שה-DMZ פועל'],
       correct: 2,
       explain: 'התשובה חוזרת לחיבור שהמחשב פתח, והנתב זוכר אותו בטבלת ה-NAT (שיעור 40).',
+    },
+    {
+      q: 'הנתב ב-192.168.0.1/24. איזו התחלה של טווח DHCP תקינה?',
+      options: ['192.168.0.1', '192.168.5.100', '10.0.0.100', '192.168.0.100'],
+      correct: 3,
+      explain: 'באותה רשת, ולא הכתובת של הנתב עצמו.',
+    },
+    {
+      q: 'מה החיסרון של Network Mode: Mixed?',
+      options: ['אין הצפנה', 'מכשיר ישן מאט את הרשת', 'אין DHCP', 'רק מכשיר אחד מתחבר'],
+      correct: 1,
+      explain: 'התמיכה בתקנים ישנים באה על חשבון המהירות.',
+    },
+    {
+      q: 'מה זה Mesh בבית?',
+      options: ['פורט פתוח', 'סוג הצפנה', 'כמה יחידות שיוצרות רשת אחת', 'כבל מיוחד'],
+      correct: 2,
+      explain: 'SSID אחד בכל הבית.',
+    },
+    {
+      q: 'יש כלל UDP 3074 אל 192.168.0.30, אבל שרת המשחק ב-192.168.0.15. מה לתקן?',
+      options: ['את הפרוטוקול', 'את הפורט', 'את To IP', 'את ה-SSID'],
+      correct: 2,
+      explain: 'הכלל מפנה למכשיר הלא נכון.',
+    },
+    {
+      q: 'טלפון קיבל כתובת 169.254.7.20. מה זה אומר?',
+      options: ['הוא לא קיבל כתובת מ-DHCP', 'הוא מחובר מצוין', 'זו כתובת הנתב', 'זו כתובת ציבורית'],
+      correct: 0,
+      explain: 'זו כתובת APIPA שהמכשיר נתן לעצמו.',
+    },
+    {
+      q: 'איך מבקשים כתובת חדשה ב-Windows?',
+      options: ['ping', 'ipconfig /release ואז ipconfig /renew', 'show vlan brief', 'shutdown'],
+      correct: 1,
+      explain: 'משחררים את הכתובת הישנה ומבקשים חדשה.',
+    },
+    {
+      q: 'ניהול מרחוק (Remote Management) בנתב ביתי. מה מומלץ?',
+      options: ['כבוי', 'פעיל תמיד', 'פעיל עם admin', 'פעיל עם DMZ'],
+      correct: 0,
+      explain: 'פתוח, הוא חושף את דף הניהול לאינטרנט.',
     },
   ],
 };

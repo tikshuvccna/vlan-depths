@@ -17,7 +17,22 @@ The lobby leads to seven connected chapters, each with its own guardian, three h
 | 7 | Ride two updrafts, scale the tower and light the beacon after the last fight | 35 |
 | Bonus | Strike all three stars with their matching VLANs, then use the exit | Available after the beacon |
 
-Each lesson has a guided section, an eight-question quiz and three challenge levels. Passing the quiz and winning the first challenge opens the lesson gate. Higher levels are optional. Chapters 3 through 7 have a second collection quest. Consult the journal for the five letters, unlock the twin dash with all five, and return to the beacon to see the additional epilogue.
+Each lesson has six to eight steps with an explanation and a check, most with an interactive picture or a command exercise, then a quiz of eight questions drawn from a larger pool, and a mini-game with three levels. Passing the quiz and winning the first challenge opens the lesson gate. Higher levels are optional. Chapters 3 through 7 have a second collection quest. Consult the journal for the five letters, unlock the twin dash with all five, and return to the beacon to see the additional epilogue.
+
+## Lessons and mini-games
+
+The text is in `src/learn/content.ts` (30) and `src/learn/chapters.ts` (31-35), the question pools in `src/learn/bank.ts`, the pictures in `src/learn/sims.ts` and the games in `src/learn/play/`. Facts follow "שער לרשת" 2.3 pages 94-124, curriculum units 17, 18, 20, 21 and 22, and the quiz-games lessons with the same numbers.
+
+| Lesson | Mini-game | What it practises |
+| --- | --- | --- |
+| 30 VLAN | Paint the floor | Create VLANs and assign ports |
+| 31 Trunk, DTP, VTP | Frame train | Tag, native and allowed list, in both directions |
+| 32 Inter-VLAN routing | Ping detective | Read real command output, find one or two faults, fix them |
+| 33 Port Security | Switch room shift | Protect ports in real time while attackers flood the MAC table |
+| 34 Wireless | Wave planners | Channels without overlap, then two bands and old clients |
+| 35 Home router | Street technician | Set up a router page from a family's needs, then test the home |
+
+`python tests/lessons.py l31` plays a whole lesson: every picture, the quiz (failed and passed), the three levels and a lost game. `SHOTS=1` saves pictures to `tmp/`, `SIZE=740x360` tests a phone. `python tests/lab_balance.py 1.8` checks that the live game of lesson 33 is fair for a player who needs 1.8 seconds per action (dev server only).
 
 ## Second wings, faults and trials (2026-12-23)
 
